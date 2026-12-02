@@ -44,12 +44,20 @@ const router: Router = Router();
  *           type: string
  *         description: Search term for filtering members
  *       - in: query
+ *         name: studyPlaces
+ *         schema:
+ *           type: string
+ *         description: Comma-separated list of study or work places; returns only members whose place is one of them
+ *       - in: query
  *         name: sortBy
  *         schema:
  *           type: string
- *           enum: [id, firstName, lastName, joinDate]
+ *           enum: [id, firstName, lastName, joinDate, name, createdAt]
  *           default: id
- *         description: Field to sort by
+ *         description: >
+ *           Field to sort by. `name` sorts case-insensitively on the displayed name
+ *           (last name, then first name), newest first on ties. `createdAt` sorts on the
+ *           creation time. Ties are broken by registration number so offset pages are stable.
  *       - in: query
  *         name: order
  *         schema:
@@ -84,6 +92,9 @@ const router: Router = Router();
  *                       type: integer
  *                     total:
  *                       type: integer
+ *                     hasMore:
+ *                       type: boolean
+ *                       description: True when more members follow this page
  *       400:
  *         description: Invalid query parameters
  */
