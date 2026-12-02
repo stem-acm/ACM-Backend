@@ -10,6 +10,7 @@ import {
   getQRCodeData,
   getStudyPlaces,
   isMemberPhotoReferenced,
+  markCardsPrinted as markMemberCardsPrinted,
   updateMember,
 } from '@/services/memberService';
 import { deleteMemberPhoto, saveMemberPhoto } from '@/utils/memberPhoto';
@@ -185,6 +186,28 @@ export async function getQRCode(req: Request, res: Response): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to generate QR code data';
     res.status(400).json({
+      success: false,
+      message,
+      data: null,
+    });
+  }
+}
+
+export async function markCardsPrinted(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized', data: null });
+      return;
+    }
+    const result = await markMemberCardsPrinted(req.body.registrationNumbers, req.user);
+    res.status(200).json({
+      success: true,
+      message: 'Cards marked as printed',
+      data: result,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to mark cards as printed';
+    res.status(message.startsWith('Members not found') ? 404 : 400).json({
       success: false,
       message,
       data: null,

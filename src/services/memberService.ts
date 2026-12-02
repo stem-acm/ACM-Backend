@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
 import { activities, checkins, members, volunteers } from '@/db/schema';
 import type {
@@ -8,6 +8,7 @@ import type {
 } from '@/schemas/memberSchema';
 import { type Actor, diffRows, memberLabel, snapshot, writeLog } from '@/services/auditService';
 import { signQRCode } from '@/utils/qrUtils';
+import { searchCondition } from '@/utils/searchUtils';
 
 type MemberPhotoInput = { profileImage?: string | null };
 
@@ -54,15 +55,12 @@ export async function getMembers(query: MemberQueryInput) {
 
   // Build where conditions
   const conditions = [];
-  if (search) {
-    conditions.push(
-      or(
-        ilike(members.firstName, `%${search}%`),
-        ilike(members.lastName, `%${search}%`),
-        ilike(sql<string>`cast(${members.registrationNumber} as text)`, `%${search}%`)
-      )
-    );
-  }
+  const searchFilter = searchCondition(search, [
+    members.firstName,
+    members.lastName,
+    sql<string>`cast(${members.registrationNumber} as text)`,
+  ]);
+  if (searchFilter) conditions.push(searchFilter);
   if (studyPlaces) {
     const places = studyPlaces
       .split(',')
@@ -189,6 +187,44 @@ export async function updateMember(
       });
     }
     return updatedMember;
+  });
+}
+
+/**
+ * Sets the card print date of the given members, in one transaction, with one `card_print`
+ * log per member. A member whose card is already printed gets the new date. When one
+ * registration number is unknown, nothing is written.
+ */
+export async function markCardsPrinted(registrationNumbers: number[], actor: Actor) {
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(members)
+      .where(inArray(members.registrationNumber, registrationNumbers))
+      .orderBy(asc(members.registrationNumber));
+    const found = new Set(rows.map((row) => row.registrationNumber));
+    const missing = registrationNumbers.filter((id) => !found.has(id));
+    if (missing.length > 0) {
+      throw new Error(`Members not found: ${missing.join(', ')}`);
+    }
+
+    const printedAt = new Date();
+    const ids = rows.map((row) => row.registrationNumber);
+    await tx
+      .update(members)
+      .set({ cardPrintedAt: printedAt })
+      .where(inArray(members.registrationNumber, ids));
+
+    for (const row of rows) {
+      await writeLog(tx, actor, {
+        type: 'card_print',
+        entity: 'members',
+        entityId: row.registrationNumber,
+        entityLabel: memberLabel(row),
+        changes: { cardPrintedAt: { before: row.cardPrintedAt, after: printedAt } },
+      });
+    }
+    return { cardPrintedAt: printedAt, registrationNumbers: ids };
   });
 }
 

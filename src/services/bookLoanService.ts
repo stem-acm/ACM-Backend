@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
 import { bookLoans, members, rolePolicies, users } from '@/db/schema';
 import type {
@@ -14,6 +14,7 @@ import {
   type Transaction,
   writeLog,
 } from '@/services/auditService';
+import { escapeLike, searchCondition } from '@/utils/searchUtils';
 
 const loanSelection = {
   book_loans: bookLoans,
@@ -101,19 +102,16 @@ export async function getBookLoans(query: BookLoanQueryInput) {
   const { offset, limit, search, status, sortBy, order } = query;
   const conditions = [];
 
-  if (search) {
-    conditions.push(
-      or(
-        ilike(bookLoans.bookTitle, `%${search}%`),
-        ilike(members.firstName, `%${search}%`),
-        ilike(members.lastName, `%${search}%`),
-        ilike(sql<string>`cast(${bookLoans.registrationNumber} as text)`, `%${search}%`),
-        ilike(sql<string>`cast(${bookLoans.borrowingDate} as text)`, `%${search}%`),
-        ilike(sql<string>`cast(${bookLoans.expectedReturnDate} as text)`, `%${search}%`),
-        ilike(sql<string>`cast(${bookLoans.effectiveReturnDate} as text)`, `%${search}%`)
-      )
-    );
-  }
+  const searchFilter = searchCondition(search, [
+    bookLoans.bookTitle,
+    members.firstName,
+    members.lastName,
+    sql<string>`cast(${bookLoans.registrationNumber} as text)`,
+    sql<string>`cast(${bookLoans.borrowingDate} as text)`,
+    sql<string>`cast(${bookLoans.expectedReturnDate} as text)`,
+    sql<string>`cast(${bookLoans.effectiveReturnDate} as text)`,
+  ]);
+  if (searchFilter) conditions.push(searchFilter);
   const statusCondition = bookLoanStatusCondition(status);
   if (statusCondition) conditions.push(statusCondition);
 
@@ -219,7 +217,7 @@ export async function returnBookLoan(id: number, effectiveReturnDate: string, ac
 export async function getBookTitles(search: string, limit: number) {
   if (!search) return [];
   const title = sql<string>`trim(${bookLoans.bookTitle})`;
-  const escaped = search.replace(/[\\%_]/g, '\\$&');
+  const escaped = escapeLike(search);
   const rows = await db
     .selectDistinct({ title })
     .from(bookLoans)

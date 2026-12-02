@@ -85,6 +85,13 @@ const swaggerOptions: Options = {
               nullable: true,
               example: '/uploads/profile.jpg',
             },
+            cardPrintedAt: {
+              type: 'string',
+              format: 'date-time',
+              nullable: true,
+              description: 'When the member card was last printed. null: not printed.',
+              example: '2026-12-01T09:30:00.000Z',
+            },
             createdAt: {
               type: 'string',
               format: 'date-time',
