@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
 import { members, volunteers } from '@/db/schema';
 import type {
@@ -15,6 +15,7 @@ import {
   VOLUNTEER_WITHOUT_MEMBER_LABEL,
   writeLog,
 } from '@/services/auditService';
+import { searchCondition } from '@/utils/searchUtils';
 
 /** Labels of volunteer rows: the member name, or a constant text without a member. */
 async function volunteerLabels(tx: Transaction, registrationNumbers: (number | null)[]) {
@@ -68,15 +69,12 @@ export async function getVolunteers(query: VolunteerQueryInput) {
 
   // Build where conditions
   const conditions = [];
-  if (search) {
-    conditions.push(
-      or(
-        ilike(members.firstName, `%${search}%`),
-        ilike(members.lastName, `%${search}%`),
-        ilike(sql<string>`cast(${volunteers.registrationNumber} as text)`, `%${search}%`)
-      )
-    );
-  }
+  const searchFilter = searchCondition(search, [
+    members.firstName,
+    members.lastName,
+    sql<string>`cast(${volunteers.registrationNumber} as text)`,
+  ]);
+  if (searchFilter) conditions.push(searchFilter);
 
   // Get total count with search filter
   let countQuery = db

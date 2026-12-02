@@ -193,6 +193,41 @@ test('total and hasMore follow search and studyPlaces', async () => {
   assert.equal(lastPage.data.length, 2);
 });
 
+// --- multi-word search (stem-acm/ACM-Backend#79) ------------------------------------------
+
+async function searchNames(search: string) {
+  const result = await list({ search, limit: '100' });
+  return result.data.map((m) => `${m.firstName} ${m.lastName ?? ''}`.trim());
+}
+
+test('a full name matches the first name and the last name in any order and case', async () => {
+  assert.deepEqual(await searchNames('Carl Clark'), ['Carl Clark']);
+  assert.deepEqual(await searchNames('clark CARL'), ['Carl Clark']);
+  assert.deepEqual(await searchNames('  car   cla  '), ['Carl Clark']);
+  // A repeated word is the same condition twice.
+  assert.deepEqual(await searchNames('Carl Carl Clark'), ['Carl Clark']);
+});
+
+test('every word must match: a word found in no field gives no result', async () => {
+  assert.deepEqual(await searchNames('Carl Dupont'), []);
+});
+
+test('a word can match the registration number', async () => {
+  const carl = inserted.find((m) => m.firstName === 'Carl');
+  assert.ok(carl);
+  assert.deepEqual(await searchNames(`Carl ${carl.registrationNumber}`), ['Carl Clark']);
+});
+
+test('LIKE wildcards in the search match as plain characters', async () => {
+  assert.deepEqual(await searchNames('%'), []);
+  assert.deepEqual(await searchNames('_'), []);
+});
+
+test('a blank search returns every member', async () => {
+  const result = await list({ search: '   ', limit: '100' });
+  assert.equal(result.pagination.total, inserted.length);
+});
+
 // --- requirePermission with the policy attached by authMiddleware -------------------------
 
 async function runPermission(feature: Parameters<typeof requirePermission>[0], req: object) {
