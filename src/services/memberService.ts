@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
 import { activities, checkins, members, volunteers } from '@/db/schema';
 import type {
@@ -73,38 +73,49 @@ export async function getMembers(query: MemberQueryInput) {
     }
   }
 
-  // Get total count
-  let countQuery = db.select({ count: sql<number>`count(*)` }).from(members);
-  if (conditions.length > 0) {
-    countQuery = countQuery.where(and(...conditions)) as typeof countQuery;
-  }
-  const totalResult = await countQuery;
-  const total = Number(totalResult[0]?.count || 0);
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-  // Build query
-  let dataQuery = db.select().from(members);
-  if (conditions.length > 0) {
-    dataQuery = dataQuery.where(and(...conditions)) as typeof dataQuery;
-  }
-
-  // Apply sorting
-  const orderBy = order === 'desc' ? desc : asc;
+  // Sorting. Every key ends with the registration number so that offset pages are stable.
+  const direction = order === 'desc' ? desc : asc;
+  let orderBy: SQL[];
   switch (sortBy) {
     case 'firstName':
-      dataQuery = dataQuery.orderBy(orderBy(members.firstName)) as typeof dataQuery;
+      orderBy = [direction(members.firstName), direction(members.registrationNumber)];
       break;
     case 'lastName':
-      dataQuery = dataQuery.orderBy(orderBy(members.lastName)) as typeof dataQuery;
+      orderBy = [direction(members.lastName), direction(members.registrationNumber)];
       break;
     case 'joinDate':
-      dataQuery = dataQuery.orderBy(orderBy(members.joinDate)) as typeof dataQuery;
+      orderBy = [direction(members.joinDate), direction(members.registrationNumber)];
+      break;
+    case 'name':
+      // Mirrors memberName() and the newest-first tie-break of sortTableRows() in the frontend.
+      orderBy = [
+        direction(
+          sql`lower(trim(coalesce(${members.lastName}, '') || ' ' || ${members.firstName}))`
+        ),
+        desc(members.createdAt),
+        desc(members.registrationNumber),
+      ];
+      break;
+    case 'createdAt':
+      orderBy = [direction(members.createdAt), direction(members.registrationNumber)];
       break;
     default:
-      dataQuery = dataQuery.orderBy(orderBy(members.registrationNumber)) as typeof dataQuery;
+      orderBy = [direction(members.registrationNumber)];
   }
 
-  // Apply pagination
-  const data = await dataQuery.limit(limit).offset(offset);
+  const [totalResult, data] = await Promise.all([
+    db.select({ count: sql<number>`count(*)` }).from(members).where(where),
+    db
+      .select()
+      .from(members)
+      .where(where)
+      .orderBy(...orderBy)
+      .limit(limit)
+      .offset(offset),
+  ]);
+  const total = Number(totalResult[0]?.count || 0);
 
   return {
     data,
