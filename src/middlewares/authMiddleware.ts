@@ -5,6 +5,8 @@ import { users } from '@/db/schema';
 import { getRolePolicy, type Role } from '@/services/accessService';
 import { extractTokenFromHeader, verifyToken } from '@/utils/jwtUtils';
 
+type RolePolicy = Awaited<ReturnType<typeof getRolePolicy>>;
+
 export interface AuthRequest extends Request {
   user?: {
     id: number;
@@ -12,6 +14,8 @@ export interface AuthRequest extends Request {
     email: string;
     role: Role;
   };
+  /** Role policy loaded by authMiddleware, reused by the permission middlewares. */
+  policy?: RolePolicy;
 }
 
 export async function authMiddleware(
@@ -59,6 +63,7 @@ export async function authMiddleware(
       email: user.email,
       role: user.role as Role,
     };
+    req.policy = policy;
 
     next();
   } catch (error) {

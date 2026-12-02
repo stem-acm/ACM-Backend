@@ -10,7 +10,8 @@ export function requireAnyPermission(...features: Feature[]) {
         res.status(401).json({ success: false, message: 'Authentication required', data: null });
         return;
       }
-      const policy = await getRolePolicy(req.user.role);
+      // authMiddleware already loaded the policy of this role; read it again only without it.
+      const policy = req.policy ?? (await getRolePolicy(req.user.role));
       if (!policy.active || !features.some((feature) => policy.permissions[feature])) {
         res.status(403).json({ success: false, message: 'Access denied', data: null });
         return;

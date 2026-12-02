@@ -57,7 +57,10 @@ export const memberQuerySchema = z.object({
     }),
   search: z.string().optional(),
   studyPlaces: z.string().optional(),
-  sortBy: z.enum(['id', 'firstName', 'lastName', 'joinDate']).optional().default('id'),
+  sortBy: z
+    .enum(['id', 'firstName', 'lastName', 'joinDate', 'name', 'createdAt'])
+    .optional()
+    .default('id'),
   order: z.enum(['asc', 'desc']).optional().default('asc'),
 });
 
