@@ -13,6 +13,7 @@ export const LOG_TYPES = [
   'member.updated',
   'member.deleted',
   'member.badge_verified',
+  'card_print',
   'activity.created',
   'activity.updated',
   'activity.deleted',

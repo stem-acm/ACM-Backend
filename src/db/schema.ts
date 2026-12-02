@@ -88,6 +88,7 @@ export const members = pgTable('members', {
   studyOrWorkPlace: varchar('study_or_work_place', { length: 255 }),
   joinDate: date('join_date'),
   profileImage: varchar('profile_image', { length: 500 }),
+  cardPrintedAt: timestamp('card_printed_at'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });

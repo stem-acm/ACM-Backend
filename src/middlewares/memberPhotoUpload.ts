@@ -58,6 +58,7 @@ export function normalizeMemberMultipart(req: Request, res: Response, next: Next
     'phoneNumber',
     'studyOrWorkPlace',
     'joinDate',
+    'cardPrintedAt',
   ];
   for (const field of nullableFields) {
     if (req.body[field] === '') req.body[field] = null;

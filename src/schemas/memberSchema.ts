@@ -41,7 +41,18 @@ export const createMemberSchema = z.object({
   profileImage: z.string().nullable().optional(),
 });
 
-export const updateMemberSchema = createMemberSchema.partial();
+/** The card print date can only be cleared ("mark as not printed"); printing sets it. */
+export const updateMemberSchema = createMemberSchema.partial().extend({
+  cardPrintedAt: z.null({ invalid_type_error: 'cardPrintedAt can only be set to null' }).optional(),
+});
+
+export const markCardsPrintedSchema = z.object({
+  registrationNumbers: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(1000)
+    .transform((ids) => [...new Set(ids)]),
+});
 
 export const memberQuerySchema = z.object({
   offset: z
@@ -67,3 +78,4 @@ export const memberQuerySchema = z.object({
 export type CreateMemberInput = z.infer<typeof createMemberSchema>;
 export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
 export type MemberQueryInput = z.infer<typeof memberQuerySchema>;
+export type MarkCardsPrintedInput = z.infer<typeof markCardsPrintedSchema>;

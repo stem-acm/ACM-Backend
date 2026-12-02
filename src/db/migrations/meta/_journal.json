@@ -64,6 +64,13 @@
       "when": 1795178437262,
       "tag": "0008_drop_activity_image",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796224395417,
+      "tag": "0009_card_printed_at",
+      "breakpoints": true
     }
   ]
 }

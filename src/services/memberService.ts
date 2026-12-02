@@ -192,6 +192,44 @@ export async function updateMember(
   });
 }
 
+/**
+ * Sets the card print date of the given members, in one transaction, with one `card_print`
+ * log per member. A member whose card is already printed gets the new date. When one
+ * registration number is unknown, nothing is written.
+ */
+export async function markCardsPrinted(registrationNumbers: number[], actor: Actor) {
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(members)
+      .where(inArray(members.registrationNumber, registrationNumbers))
+      .orderBy(asc(members.registrationNumber));
+    const found = new Set(rows.map((row) => row.registrationNumber));
+    const missing = registrationNumbers.filter((id) => !found.has(id));
+    if (missing.length > 0) {
+      throw new Error(`Members not found: ${missing.join(', ')}`);
+    }
+
+    const printedAt = new Date();
+    const ids = rows.map((row) => row.registrationNumber);
+    await tx
+      .update(members)
+      .set({ cardPrintedAt: printedAt })
+      .where(inArray(members.registrationNumber, ids));
+
+    for (const row of rows) {
+      await writeLog(tx, actor, {
+        type: 'card_print',
+        entity: 'members',
+        entityId: row.registrationNumber,
+        entityLabel: memberLabel(row),
+        changes: { cardPrintedAt: { before: row.cardPrintedAt, after: printedAt } },
+      });
+    }
+    return { cardPrintedAt: printedAt, registrationNumbers: ids };
+  });
+}
+
 export async function isMemberPhotoReferenced(reference: string) {
   const [{ count }] = await db
     .select({ count: sql<number>`count(*)` })
