@@ -6,6 +6,7 @@ import {
   getByRegistrationNumber,
   getQRCode,
   getStudyPlacesHandler,
+  markCardsPrinted,
   remove,
   update,
 } from '@/controllers/memberController';
@@ -13,7 +14,11 @@ import { authMiddleware } from '@/middlewares/authMiddleware';
 import { normalizeMemberMultipart, uploadMemberPhoto } from '@/middlewares/memberPhotoUpload';
 import { requirePermission } from '@/middlewares/permissionMiddleware';
 import { validateRequest } from '@/middlewares/validateRequest';
-import { createMemberSchema, updateMemberSchema } from '@/schemas/memberSchema';
+import {
+  createMemberSchema,
+  markCardsPrintedSchema,
+  updateMemberSchema,
+} from '@/schemas/memberSchema';
 
 const router: Router = Router();
 
@@ -297,6 +302,75 @@ router.post(
 
 /**
  * @swagger
+ * /api/members/card-prints:
+ *   post:
+ *     summary: Mark member cards as printed
+ *     description: >
+ *       Sets the card print date of the given members to the current time, in one transaction.
+ *       A member whose card is already printed gets the new date. Each member gets one
+ *       card_print audit log entry. When one registration number is unknown, nothing changes.
+ *     tags: [Members]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [registrationNumbers]
+ *             properties:
+ *               registrationNumbers:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 1000
+ *                 items:
+ *                   type: integer
+ *                   minimum: 1
+ *                 example: [1, 2, 3]
+ *     responses:
+ *       200:
+ *         description: Cards marked as printed
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Cards marked as printed
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     cardPrintedAt:
+ *                       type: string
+ *                       format: date-time
+ *                     registrationNumbers:
+ *                       type: array
+ *                       items:
+ *                         type: integer
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: The role does not have the members.cards permission
+ *       404:
+ *         description: One or more members not found
+ *       422:
+ *         description: Invalid list of registration numbers
+ */
+router.post(
+  '/card-prints',
+  authMiddleware,
+  requirePermission('members.cards'),
+  validateRequest(markCardsPrintedSchema),
+  markCardsPrinted
+);
+
+/**
+ * @swagger
  * /api/members/{id}:
  *   get:
  *     summary: Get member by ID
@@ -381,6 +455,12 @@ router.get('/:id', authMiddleware, requirePermission('members.view'), getById);
  *                 format: binary
  *               removeProfileImage:
  *                 type: boolean
+ *               cardPrintedAt:
+ *                 type: string
+ *                 nullable: true
+ *                 description: >
+ *                   Only an empty value (multipart) or null (JSON) is accepted. It clears the
+ *                   card print date (mark as not printed).
  *     responses:
  *       200:
  *         description: Member updated successfully

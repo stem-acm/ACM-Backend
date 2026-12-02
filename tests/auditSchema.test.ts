@@ -13,6 +13,7 @@ const TYPE_ENTITY: Record<string, string> = {
   book_loan: 'book_loans',
   checkin_schedule: 'app_settings',
   timezone: 'app_settings',
+  card_print: 'members',
 };
 
 function fields(query: Record<string, unknown>): string[] {
@@ -21,9 +22,9 @@ function fields(query: Record<string, unknown>): string[] {
   return parsed.error.issues.map((issue) => issue.path.join('.'));
 }
 
-test('there are 26 log types, each one written once', () => {
-  assert.equal(LOG_TYPES.length, 26);
-  assert.equal(new Set(LOG_TYPES).size, 26);
+test('there are 27 log types, each one written once', () => {
+  assert.equal(LOG_TYPES.length, 27);
+  assert.equal(new Set(LOG_TYPES).size, 27);
 });
 
 test('each log type belongs to one of the 8 entities, and each entity has a log type', () => {

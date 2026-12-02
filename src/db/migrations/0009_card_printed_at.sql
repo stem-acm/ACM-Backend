@@ -1,0 +1,1 @@
+ALTER TABLE "members" ADD COLUMN "card_printed_at" timestamp;
