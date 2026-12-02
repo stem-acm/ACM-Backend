@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, inArray, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
 import { activities, checkins, members, volunteers } from '@/db/schema';
 import type {
@@ -8,6 +8,7 @@ import type {
 } from '@/schemas/memberSchema';
 import { type Actor, diffRows, memberLabel, snapshot, writeLog } from '@/services/auditService';
 import { signQRCode } from '@/utils/qrUtils';
+import { searchCondition } from '@/utils/searchUtils';
 
 type MemberPhotoInput = { profileImage?: string | null };
 
@@ -54,15 +55,12 @@ export async function getMembers(query: MemberQueryInput) {
 
   // Build where conditions
   const conditions = [];
-  if (search) {
-    conditions.push(
-      or(
-        ilike(members.firstName, `%${search}%`),
-        ilike(members.lastName, `%${search}%`),
-        ilike(sql<string>`cast(${members.registrationNumber} as text)`, `%${search}%`)
-      )
-    );
-  }
+  const searchFilter = searchCondition(search, [
+    members.firstName,
+    members.lastName,
+    sql<string>`cast(${members.registrationNumber} as text)`,
+  ]);
+  if (searchFilter) conditions.push(searchFilter);
   if (studyPlaces) {
     const places = studyPlaces
       .split(',')
