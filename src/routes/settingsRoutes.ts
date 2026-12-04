@@ -17,6 +17,7 @@ import { getTimezone, saveTimezone } from '@/services/appSettingsService';
 import { getLogs } from '@/services/auditService';
 import { getCheckinSchedule, saveCheckinSchedule } from '@/services/checkinScheduleService';
 import { updateUserAccess } from '@/services/userService';
+import eventEmitter from '@/utils/eventEmitter';
 
 const router: ExpressRouter = Router();
 router.use(authMiddleware, requirePermission('settings.manage'));
@@ -201,6 +202,8 @@ router.put('/checkin-schedule', async (req: AuthRequest, res, next) => {
       return;
     }
     const saved = await saveCheckinSchedule(input.data, req.user);
+    // The kiosks read the schedule again at once instead of waiting for their next poll.
+    eventEmitter.scheduleEmitter.emitSchedule();
     res.json({ success: true, message: 'Check-in schedule updated', data: saved });
   } catch (error) {
     next(error);
@@ -296,6 +299,8 @@ router.put('/timezone', async (req: AuthRequest, res, next) => {
       return;
     }
     const timezone = await saveTimezone(input.data.timezone, req.user);
+    // The opening hours are read in this zone: the kiosks must read the schedule again.
+    eventEmitter.scheduleEmitter.emitSchedule();
     res.json({ success: true, message: 'Time zone updated', data: { timezone } });
   } catch (error) {
     next(error);

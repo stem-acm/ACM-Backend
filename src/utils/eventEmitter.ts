@@ -54,7 +54,35 @@ class CheckinEventEmitter extends EventEmitter {
   }
 }
 
+class ScheduleEventEmitter extends EventEmitter {
+  private static instance: ScheduleEventEmitter;
+
+  private constructor() {
+    super();
+  }
+
+  public static getInstance(): ScheduleEventEmitter {
+    if (!ScheduleEventEmitter.instance) {
+      ScheduleEventEmitter.instance = new ScheduleEventEmitter();
+    }
+    return ScheduleEventEmitter.instance;
+  }
+
+  public emitSchedule(): void {
+    this.emit('schedule-updated');
+  }
+
+  public onSchedule(callback: () => void): void {
+    this.on('schedule-updated', callback);
+  }
+
+  public removeScheduleListener(callback: () => void): void {
+    this.removeListener('schedule-updated', callback);
+  }
+}
+
 export default {
   checkinEmitter: CheckinEventEmitter.getInstance(),
   activityEmitter: ActivityEventEmitter.getInstance(),
+  scheduleEmitter: ScheduleEventEmitter.getInstance(),
 };
