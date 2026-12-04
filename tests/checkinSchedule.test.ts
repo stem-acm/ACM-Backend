@@ -31,6 +31,8 @@ const { signQRCode } = await import('../src/utils/qrUtils');
 const { generateToken } = await import('../src/utils/jwtUtils');
 const { default: settingsRoutes } = await import('../src/routes/settingsRoutes');
 const { default: checkinRoutes } = await import('../src/routes/checkinRoutes');
+const { default: sseRoutes } = await import('../src/routes/sseRoutes');
+const { default: eventEmitter } = await import('../src/utils/eventEmitter');
 process.chdir(originalDirectory);
 
 type CheckinSchedule = typeof DEFAULT_CHECKIN_SCHEDULE;
@@ -98,11 +100,14 @@ async function withServer(run: (baseUrl: string) => Promise<void>) {
   app.use(express.json());
   app.use('/api/settings', settingsRoutes);
   app.use('/api/checkins', checkinRoutes);
+  app.use('/api/sse', sseRoutes);
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   try {
     await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api`);
   } finally {
+    // An open SSE stream is not idle: close it so that the suite does not wait for it.
+    server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
 }
@@ -244,6 +249,79 @@ test('closing Sunday writes one log with the Sunday before and after', async () 
   });
   assert.deepEqual(await scheduleLogs(again), []);
   await resetSchedule();
+});
+
+test('saving the schedule or the time zone tells the kiosks to read it again', async () => {
+  let events = 0;
+  const onSchedule = () => {
+    events += 1;
+  };
+  eventEmitter.scheduleEmitter.onSchedule(onSchedule);
+  try {
+    await withServer(async (api) => {
+      const changed = copy();
+      changed.sunday = { open: false, slots: [] };
+      assert.equal(
+        (await call(`${api}/settings/checkin-schedule`, admin.token, 'PUT', changed)).status,
+        200
+      );
+      assert.equal(events, 1);
+
+      assert.equal(
+        (await call(`${api}/settings/timezone`, admin.token, 'PUT', { timezone: 'UTC' })).status,
+        200
+      );
+      assert.equal(events, 2);
+    });
+  } finally {
+    eventEmitter.scheduleEmitter.removeScheduleListener(onSchedule);
+    await testDb
+      .update(appSettings)
+      .set({ timezone: DEFAULT_TIMEZONE, checkinSchedule: DEFAULT_CHECKIN_SCHEDULE })
+      .where(eq(appSettings.id, APP_SETTINGS_ID));
+  }
+});
+
+test('GET /api/sse/schedule streams a schedule-updated event after a save', async () => {
+  await withServer(async (api) => {
+    const controller = new AbortController();
+    const response = await fetch(`${api}/sse/schedule`, {
+      headers: { Authorization: `Bearer ${admin.token}` },
+      signal: controller.signal,
+    });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);
+
+    assert.ok(response.body, 'the stream has a body');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const readUntil = async (text: string) => {
+      while (!buffer.includes(text)) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+      }
+      assert.ok(buffer.includes(text), `missing ${text} in ${buffer}`);
+    };
+    try {
+      await readUntil('"type":"connected"');
+      assert.equal(
+        (await call(`${api}/settings/checkin-schedule`, admin.token, 'PUT', copy())).status,
+        200
+      );
+      await readUntil('"type":"schedule-updated"');
+    } finally {
+      controller.abort();
+    }
+  });
+  await resetSchedule();
+});
+
+test('GET /api/sse/schedule requires the check-in permission', async () => {
+  await withServer(async (api) => {
+    assert.equal((await call(`${api}/sse/schedule`, null)).status, 401);
+  });
 });
 
 test('when writeLog fails, the schedule is not changed', async () => {
