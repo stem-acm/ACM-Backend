@@ -14,9 +14,16 @@ export const generalRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+/**
+ * The limiter of the login: 5 failed logins per 15 minutes for each account and IP address. The
+ * key holds the username because all the phones of the club share one IP address: the failed
+ * logins of one account must not block the other accounts. A login that succeeds does not count.
+ */
 export const loginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // 5 requests per windowMs
+  max: 5, // 5 failed logins per windowMs
+  keyGenerator: (req) => `${req.ip}:${String(req.body?.username ?? '').toLowerCase()}`,
+  skipSuccessfulRequests: true,
   message: {
     success: false,
     message: 'Too many login attempts, please try again later',
