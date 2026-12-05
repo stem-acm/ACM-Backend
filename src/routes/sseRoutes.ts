@@ -32,6 +32,7 @@ async function streamPermissions(req: Request, features: Feature[]): Promise<Per
 }
 
 const CHECKIN_STREAM_FEATURES: Feature[] = ['checkins.view', 'checkins.verify'];
+const SCHEDULE_STREAM_FEATURES: Feature[] = ['checkins.create', 'checkins.verify'];
 
 /**
  * @swagger
@@ -114,6 +115,80 @@ router.get(
 
     res.on('close', () => {
       clearInterval(heartbeat);
+    });
+  }
+);
+
+/**
+ * @swagger
+ * /api/sse/schedule:
+ *   get:
+ *     summary: Server-Sent Events endpoint for check-in schedule updates
+ *     description: >
+ *       Requires the checkins.create or the checkins.verify permission. Sends one
+ *       schedule-updated event when an admin saves the check-in schedule or the time zone in
+ *       Settings, so that the kiosk reads GET /api/checkins/schedule again at once. The
+ *       permission is checked again before each event and each heartbeat; the stream closes
+ *       when it is removed.
+ *     tags: [SSE]
+ *     responses:
+ *       200:
+ *         description: SSE stream established
+ *         content:
+ *           text/event-stream:
+ *             schema:
+ *               type: string
+ */
+router.get(
+  '/schedule',
+  authMiddleware,
+  requireAnyPermission(...SCHEDULE_STREAM_FEATURES),
+  (req: Request, res: Response) => {
+    // Set headers for SSE
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+
+    logger.info('SSE: New schedule client connected');
+
+    // Send initial connection message
+    res.write('data: {"type":"connected"}\n\n');
+
+    // Tell the kiosk to read the schedule again: the event needs no data, since the existing
+    // GET /api/checkins/schedule returns the schedule and the time zone.
+    const scheduleHandler = async () => {
+      try {
+        if (!(await streamPermissions(req, SCHEDULE_STREAM_FEATURES))) {
+          res.end();
+          return;
+        }
+        res.write('data: {"type":"schedule-updated"}\n\n');
+        logger.info('SSE: Sent schedule update event to client');
+      } catch (error) {
+        logger.error('SSE: Error sending schedule event', error);
+      }
+    };
+
+    eventEmitter.scheduleEmitter.onSchedule(scheduleHandler);
+
+    const heartbeat = setInterval(async () => {
+      try {
+        if (!(await streamPermissions(req, SCHEDULE_STREAM_FEATURES))) {
+          res.end();
+          return;
+        }
+        res.write(':heartbeat\n\n');
+      } catch {
+        res.end();
+      }
+    }, 30000);
+
+    res.on('close', () => {
+      eventEmitter.scheduleEmitter.removeScheduleListener(scheduleHandler);
+      clearInterval(heartbeat);
+      logger.info('SSE: Schedule client disconnected, removed event handler');
+      res.end();
     });
   }
 );
