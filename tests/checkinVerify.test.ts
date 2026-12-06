@@ -261,7 +261,7 @@ test('the Settings API lists checkins.verify and saves it for intern with a log'
           policy.permissions['checkins.verify'],
         ])
       );
-      assert.deepEqual(verify, { admin: true, intern: false, volunteer: true });
+      assert.deepEqual(verify, { admin: true, intern: false, volunteer: true, checkin: false });
 
       const saved = await call(`${api}/settings/roles/intern`, admin.token, 'PUT', {
         active: true,

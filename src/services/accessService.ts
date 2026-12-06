@@ -3,8 +3,12 @@ import { db } from '@/db/drizzle';
 import { rolePolicies } from '@/db/schema';
 import { type Actor, type FieldChange, writeLog } from '@/services/auditService';
 
-export const ROLES = ['admin', 'intern', 'volunteer'] as const;
+export const ROLES = ['admin', 'intern', 'volunteer', 'checkin'] as const;
 export type Role = (typeof ROLES)[number];
+
+export function isRole(value: unknown): value is Role {
+  return typeof value === 'string' && (ROLES as readonly string[]).includes(value);
+}
 
 export const FEATURES = [
   'dashboard.view',
@@ -63,9 +67,24 @@ const VOLUNTEER_FEATURES: Feature[] = [
   'profile.edit',
 ];
 
+/**
+ * The `checkin` role only scans badges on the check-in page: it needs the activities of the day
+ * (`GET /api/activities`, `GET /api/sse/activities`) to create a check-in.
+ */
+const CHECKIN_FEATURES: Feature[] = ['checkins.create', 'activities.view'];
+
+const ROLE_FEATURES: Record<Role, readonly Feature[]> = {
+  admin: FEATURES,
+  intern: INTERN_FEATURES,
+  volunteer: VOLUNTEER_FEATURES,
+  checkin: CHECKIN_FEATURES,
+};
+
+/** Roles whose permissions are fixed: a stored policy can only change whether they are active. */
+export const FIXED_PERMISSION_ROLES: readonly Role[] = ['checkin'];
+
 export function defaultPermissions(role: Role): Permissions {
-  const allowed =
-    role === 'admin' ? FEATURES : role === 'intern' ? INTERN_FEATURES : VOLUNTEER_FEATURES;
+  const allowed = ROLE_FEATURES[role];
   return Object.fromEntries(
     FEATURES.map((feature) => [feature, allowed.includes(feature)])
   ) as Permissions;
@@ -76,7 +95,9 @@ type StoredPolicy = { active: boolean; permissions: Record<string, boolean> };
 /** The effective policy of a role, from its stored row (if any) and its defaults. */
 function resolvePolicy(role: Role, stored: StoredPolicy | undefined) {
   const defaults = defaultPermissions(role);
-  const permissions = { ...defaults, ...(stored?.permissions ?? {}) };
+  const permissions = FIXED_PERMISSION_ROLES.includes(role)
+    ? defaults
+    : { ...defaults, ...(stored?.permissions ?? {}) };
   // Settings management is reserved for admins, including if old data contains an invalid grant.
   permissions['settings.manage'] = role === 'admin';
   return { role, active: role === 'admin' ? true : (stored?.active ?? true), permissions };
@@ -97,7 +118,9 @@ export async function saveRolePolicy(
   permissions: Permissions,
   actor: Actor
 ) {
-  const safePermissions = { ...permissions, 'settings.manage': role === 'admin' };
+  const safePermissions = FIXED_PERMISSION_ROLES.includes(role)
+    ? defaultPermissions(role)
+    : { ...permissions, 'settings.manage': role === 'admin' };
   if (safePermissions['members.cards']) safePermissions['members.view'] = true;
   if (safePermissions['volunteers.certificate']) safePermissions['volunteers.view'] = true;
   if (safePermissions['checkins.create']) {

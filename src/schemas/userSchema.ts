@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ROLES } from '@/services/accessService';
 
 export const loginSchema = z.object({
   username: z.string().min(1, 'Username is required'),
@@ -16,7 +17,7 @@ export const registerSchema = z.object({
     .min(8, 'errors.passwordMust8Characters')
     .regex(/[a-zA-Z]/, 'errors.passwordMustContainLetter')
     .regex(/[0-9]/, 'errors.passwordMustContainNumber'),
-  role: z.enum(['admin', 'intern', 'volunteer']),
+  role: z.enum(ROLES),
 });
 
 export const updateProfileSchema = z

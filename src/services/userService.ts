@@ -6,6 +6,7 @@ import type { LoginInput, RegisterInput, UpdateProfileInput } from '@/schemas/us
 import { getRolePolicy, type Role } from '@/services/accessService';
 import { type Actor, diffRows, snapshot, writeLog } from '@/services/auditService';
 import { generateToken } from '@/utils/jwtUtils';
+import { isSessionCurrent, sessionResetAt } from '@/utils/sessionUtils';
 
 function publicUser(user: typeof users.$inferSelect, permissions: Record<string, boolean>) {
   return {
@@ -15,6 +16,8 @@ function publicUser(user: typeof users.$inferSelect, permissions: Record<string,
     role: user.role,
     active: user.active,
     permissions,
+    /** When the session ends at the latest (the daily reset of its role), or `null`. */
+    sessionExpiresAt: sessionResetAt(user.role)?.toISOString() ?? null,
   };
 }
 
@@ -34,11 +37,10 @@ export async function loginUser(input: LoginInput) {
   const policy = await getRolePolicy(user.role as Role);
   if (!user.active || !policy.active) throw new Error('Account or role is inactive');
 
-  const token = generateToken({
-    id: user.id,
-    username: user.username,
-    email: user.email,
-  });
+  const token = generateToken(
+    { id: user.id, username: user.username, email: user.email },
+    { expiresAt: sessionResetAt(user.role) }
+  );
 
   return {
     token,
@@ -102,7 +104,11 @@ export async function registerUser(input: RegisterInput, actor: Actor) {
   };
 }
 
-export async function verifyUserToken(userId: number) {
+/**
+ * The user of a verified token. `issuedAt` (the `iat` claim, in seconds) ends the session of a
+ * role with a daily reset once that reset has passed.
+ */
+export async function verifyUserToken(userId: number, issuedAt?: number) {
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
 
   if (!user) {
@@ -111,6 +117,7 @@ export async function verifyUserToken(userId: number) {
 
   const policy = await getRolePolicy(user.role as Role);
   if (!user.active || !policy.active) throw new Error('Account or role is inactive');
+  if (!isSessionCurrent(user.role, issuedAt)) throw new Error('Session expired');
   return publicUser(user, policy.permissions);
 }
 
