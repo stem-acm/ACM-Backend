@@ -111,7 +111,7 @@ router.post('/login', loginRateLimiter, validateRequest(loginSchema), login);
  *                 example: password123
  *               role:
  *                 type: string
- *                 enum: [admin, intern, volunteer]
+ *                 enum: [admin, intern, volunteer, checkin]
  *     responses:
  *       201:
  *         description: User created successfully

@@ -11,6 +11,7 @@ import {
   FEATURES,
   getAllRolePolicies,
   getRolePolicy,
+  ROLES,
   saveRolePolicy,
 } from '@/services/accessService';
 import { getTimezone, saveTimezone } from '@/services/appSettingsService';
@@ -46,7 +47,7 @@ router.put('/roles/:role', async (req: AuthRequest, res, next) => {
       res.status(401).json({ success: false, message: 'Authentication required', data: null });
       return;
     }
-    const role = z.enum(['admin', 'intern', 'volunteer']).safeParse(req.params.role);
+    const role = z.enum(ROLES).safeParse(req.params.role);
     const input = policySchema.safeParse(req.body);
     if (!role.success || !input.success) {
       res.status(400).json({ success: false, message: 'Invalid role policy', data: null });
@@ -86,7 +87,7 @@ router.get('/users', async (_req, res, next) => {
 });
 
 const updateUserSchema = z.object({
-  role: z.enum(['admin', 'intern', 'volunteer']),
+  role: z.enum(ROLES),
   active: z.boolean(),
 });
 

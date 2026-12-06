@@ -10,12 +10,13 @@ import { type Feature, getRolePolicy, type Permissions, type Role } from '@/serv
 import { type InRoomSource, toInRoomItem } from '@/services/checkinService';
 import eventEmitter from '@/utils/eventEmitter';
 import logger from '@/utils/logger';
+import { isSessionCurrent } from '@/utils/sessionUtils';
 
 const router: ExpressRouter = Router();
 
 /**
  * The permissions of the user of an open stream, read again for each event, or `null` when the
- * account or the role is inactive or the role has none of `features`.
+ * account or the role is inactive, the session has ended, or the role has none of `features`.
  */
 async function streamPermissions(req: Request, features: Feature[]): Promise<Permissions | null> {
   const id = (req as AuthRequest).user?.id;
@@ -26,6 +27,8 @@ async function streamPermissions(req: Request, features: Feature[]): Promise<Per
     .where(eq(users.id, id))
     .limit(1);
   if (!user?.active) return null;
+  // A stream opened before the daily reset of its role closes at the reset.
+  if (!isSessionCurrent(user.role, (req as AuthRequest).tokenIssuedAt)) return null;
   const policy = await getRolePolicy(user.role as Role);
   if (!policy.active || !features.some((feature) => policy.permissions[feature])) return null;
   return policy.permissions;

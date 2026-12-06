@@ -4,6 +4,7 @@ import { db } from '@/db/drizzle';
 import { users } from '@/db/schema';
 import { getRolePolicy, type Role } from '@/services/accessService';
 import { extractTokenFromHeader, verifyToken } from '@/utils/jwtUtils';
+import { isSessionCurrent } from '@/utils/sessionUtils';
 
 type RolePolicy = Awaited<ReturnType<typeof getRolePolicy>>;
 
@@ -16,6 +17,8 @@ export interface AuthRequest extends Request {
   };
   /** Role policy loaded by authMiddleware, reused by the permission middlewares. */
   policy?: RolePolicy;
+  /** The `iat` claim of the token, in seconds: long-lived streams check it again. */
+  tokenIssuedAt?: number;
 }
 
 export async function authMiddleware(
@@ -57,6 +60,12 @@ export async function authMiddleware(
       return;
     }
 
+    // A `checkin` session ends at the daily reset (12:00 AM UTC+3), whatever the token expiry.
+    if (!isSessionCurrent(user.role, decoded.iat)) {
+      res.status(401).json({ success: false, message: 'Session expired', data: null });
+      return;
+    }
+
     req.user = {
       id: user.id,
       username: user.username,
@@ -64,6 +73,7 @@ export async function authMiddleware(
       role: user.role as Role,
     };
     req.policy = policy;
+    req.tokenIssuedAt = decoded.iat;
 
     next();
   } catch (error) {
