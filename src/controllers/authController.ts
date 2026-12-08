@@ -69,7 +69,7 @@ export async function verifyTokenEndpoint(req: Request, res: Response): Promise<
     }
 
     const decoded = verifyToken(token);
-    const user = await verifyUserToken(decoded.id);
+    const user = await verifyUserToken(decoded.id, decoded.iat);
 
     res.status(200).json({
       success: true,
