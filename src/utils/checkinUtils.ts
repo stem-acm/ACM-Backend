@@ -85,6 +85,16 @@ export function getZoneDayAndTime(date: Date, timeZone: string): { day: Day; tim
   return { day, time: `${pad(p.hour)}:${pad(p.minute)}` };
 }
 
+/** The day of the week and the `YYYY-MM-DD` date of an instant in a time zone. */
+export function getZoneDayAndDate(date: Date, timeZone: string): { day: Day; date: string } {
+  const p = zoneParts(date, timeZone);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return {
+    day: getZoneDayAndTime(date, timeZone).day,
+    date: `${p.year}-${pad(p.month)}-${pad(p.day)}`,
+  };
+}
+
 /**
  * The first and the last millisecond of the day of an instant in a time zone. A day with a
  * daylight saving time change lasts 23 or 25 hours.

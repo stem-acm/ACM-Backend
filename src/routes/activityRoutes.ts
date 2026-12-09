@@ -22,6 +22,15 @@ const router: Router = Router();
  *           default: 0
  *         description: Number of records to skip
  *       - in: query
+ *         name: today
+ *         schema:
+ *           type: boolean
+ *           default: false
+ *         description: >
+ *           The list of the check-in page. Only the activities of today, in the time zone of
+ *           the app. The activities of today only come first, then the activities of every
+ *           day by a score of freshness and check-ins. sortBy and order are not used.
+ *       - in: query
  *         name: limit
  *         schema:
  *           type: integer
