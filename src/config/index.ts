@@ -32,7 +32,12 @@ const configSchema = z.object({
   }),
   rateLimit: z.object({
     windowMs: z.number().default(2 * 60 * 1000), // 2 minutes
-    max: z.number().int().positive().default(1000),
+    // Environment values are always strings, so parse the limit like the port and upload size.
+    max: z
+      .string()
+      .default('1000')
+      .transform((val) => Number.parseInt(val, 10))
+      .pipe(z.number().int().positive()),
   }),
   qr: z.object({
     secret: z.string().min(1, 'QR_SECRET is required'),
@@ -41,9 +46,7 @@ const configSchema = z.object({
 
 type Config = z.infer<typeof configSchema>;
 
-function loadConfig(): Config {
-  const env = process.env;
-
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const rawConfig = {
     port: env.PORT,
     nodeEnv: env.NODE_ENV,
