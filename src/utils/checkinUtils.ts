@@ -112,6 +112,27 @@ export function getZoneDayBounds(date: Date, timeZone: string): { start: Date; e
   return { start: new Date(start), end: new Date(end - 1) };
 }
 
+/**
+ * The calendar day that is `days` days after the day of an instant in a time zone (a negative
+ * number goes back): its `YYYY-MM-DD` date and the instant of its midnight.
+ */
+export function getZoneDayOffset(
+  date: Date,
+  days: number,
+  timeZone: string
+): { date: string; start: Date } {
+  const p = zoneParts(date, timeZone);
+  const target = new Date(Date.UTC(p.year, p.month - 1, p.day) + days * DAY_MS);
+  const year = target.getUTCFullYear();
+  const month = target.getUTCMonth() + 1;
+  const day = target.getUTCDate();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return {
+    date: `${year}-${pad(month)}-${pad(day)}`,
+    start: new Date(zoneMidnight(year, month, day, timeZone)),
+  };
+}
+
 function capitalize(day: Day): string {
   return day.charAt(0).toUpperCase() + day.slice(1);
 }

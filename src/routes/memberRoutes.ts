@@ -4,6 +4,7 @@ import {
   getAll,
   getById,
   getByRegistrationNumber,
+  getCounts,
   getQRCode,
   getStudyPlacesHandler,
   markCardsPrinted,
@@ -47,22 +48,56 @@ const router: Router = Router();
  *         name: search
  *         schema:
  *           type: string
- *         description: Search term for filtering members
+ *         description: Search words; each word must be in the first name, the last name, the registration number or the phone number
  *       - in: query
  *         name: studyPlaces
  *         schema:
  *           type: string
  *         description: Comma-separated list of study or work places; returns only members whose place is one of them
  *       - in: query
+ *         name: tab
+ *         schema:
+ *           type: string
+ *           enum: [all, print, complete]
+ *           default: all
+ *         description: >
+ *           Work queue. `complete` returns the incomplete profiles: a field printed on the card
+ *           (photo, title, first name, last name, join date, phone number, birth date, birth place, address) is empty. `print` returns the complete
+ *           profiles with no card print date.
+ *       - in: query
+ *         name: occupations
+ *         schema:
+ *           type: string
+ *         description: Comma-separated list of occupations (student, unemployed, employee, entrepreneur); returns only members whose occupation is one of them. An unknown value is refused.
+ *       - in: query
+ *         name: joined
+ *         schema:
+ *           type: string
+ *           enum: [month, 3m, year, old]
+ *         description: >
+ *           Join date, read in the time zone of the app. `month` is the current calendar month,
+ *           `3m` the last 92 days, `year` the current calendar year, `old` more than 365 days ago.
+ *           A member with no join date matches none.
+ *       - in: query
+ *         name: lastVisit
+ *         schema:
+ *           type: string
+ *           enum: [30d, inactive90, never]
+ *         description: >
+ *           Latest check-in of the member. `30d` is 30 days ago or less, `inactive90` more than
+ *           90 days ago, `never` no check-in.
+ *       - in: query
  *         name: sortBy
  *         schema:
  *           type: string
- *           enum: [id, firstName, lastName, joinDate, name, createdAt]
+ *           enum: [id, firstName, lastName, joinDate, name, createdAt, lastVisit]
  *           default: id
  *         description: >
  *           Field to sort by. `name` sorts case-insensitively on the displayed name
  *           (last name, then first name), newest first on ties. `createdAt` sorts on the
- *           creation time. Ties are broken by registration number so offset pages are stable.
+ *           creation time. `lastVisit` sorts on the latest check-in. With `joinDate` and
+ *           `lastVisit`, the members with no value come last in the two directions.
+ *           Ties are broken by registration number so offset pages are stable.
  *       - in: query
  *         name: order
  *         schema:
@@ -87,7 +122,15 @@ const router: Router = Router();
  *                 data:
  *                   type: array
  *                   items:
- *                     $ref: '#/components/schemas/Member'
+ *                     allOf:
+ *                       - $ref: '#/components/schemas/Member'
+ *                       - type: object
+ *                         properties:
+ *                           lastVisit:
+ *                             type: string
+ *                             format: date-time
+ *                             nullable: true
+ *                             description: Latest check-in of the member, or null
  *                 pagination:
  *                   type: object
  *                   properties:
@@ -187,6 +230,125 @@ router.get(
   requirePermission('members.cards'),
   getQRCode
 );
+
+/**
+ * @swagger
+ * /api/members/counts:
+ *   get:
+ *     summary: Get the counts of the member list
+ *     description: >
+ *       The count of each tab with the search and all the filters, and the count of each filter
+ *       option in the current tab with the search and the other filters (the filter of its own
+ *       group is left out).
+ *     tags: [Members]
+ *     parameters:
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *         description: Same as GET /api/members
+ *       - in: query
+ *         name: studyPlaces
+ *         schema:
+ *           type: string
+ *         description: Same as GET /api/members
+ *       - in: query
+ *         name: tab
+ *         schema:
+ *           type: string
+ *           enum: [all, print, complete]
+ *           default: all
+ *         description: >
+ *           Work queue. `complete` returns the incomplete profiles: a field printed on the card
+ *           (photo, title, first name, last name, join date, phone number, birth date, birth place, address) is empty. `print` returns the complete
+ *           profiles with no card print date.
+ *       - in: query
+ *         name: occupations
+ *         schema:
+ *           type: string
+ *         description: Comma-separated list of occupations (student, unemployed, employee, entrepreneur); returns only members whose occupation is one of them. An unknown value is refused.
+ *       - in: query
+ *         name: joined
+ *         schema:
+ *           type: string
+ *           enum: [month, 3m, year, old]
+ *         description: >
+ *           Join date, read in the time zone of the app. `month` is the current calendar month,
+ *           `3m` the last 92 days, `year` the current calendar year, `old` more than 365 days ago.
+ *           A member with no join date matches none.
+ *       - in: query
+ *         name: lastVisit
+ *         schema:
+ *           type: string
+ *           enum: [30d, inactive90, never]
+ *         description: >
+ *           Latest check-in of the member. `30d` is 30 days ago or less, `inactive90` more than
+ *           90 days ago, `never` no check-in.
+ *     responses:
+ *       200:
+ *         description: Member counts retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     tabs:
+ *                       type: object
+ *                       properties:
+ *                         all:
+ *                           type: integer
+ *                         print:
+ *                           type: integer
+ *                         complete:
+ *                           type: integer
+ *                     occupations:
+ *                       type: object
+ *                       properties:
+ *                         student:
+ *                           type: integer
+ *                         unemployed:
+ *                           type: integer
+ *                         employee:
+ *                           type: integer
+ *                         entrepreneur:
+ *                           type: integer
+ *                     studyPlaces:
+ *                       type: object
+ *                       description: One count for each value of GET /api/members/study-places
+ *                       additionalProperties:
+ *                         type: integer
+ *                     joined:
+ *                       type: object
+ *                       properties:
+ *                         month:
+ *                           type: integer
+ *                         3m:
+ *                           type: integer
+ *                         year:
+ *                           type: integer
+ *                         old:
+ *                           type: integer
+ *                     lastVisit:
+ *                       type: object
+ *                       properties:
+ *                         30d:
+ *                           type: integer
+ *                         inactive90:
+ *                           type: integer
+ *                         never:
+ *                           type: integer
+ *       400:
+ *         description: Invalid query
+ */
+router.get('/counts', authMiddleware, requirePermission('members.view'), getCounts);
 
 /**
  * @swagger
