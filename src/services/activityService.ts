@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
 import { activities, checkins, members } from '@/db/schema';
 import type {
@@ -6,7 +6,9 @@ import type {
   CreateActivityInput,
   UpdateActivityInput,
 } from '@/schemas/activitySchema';
+import { getTimezone } from '@/services/appSettingsService';
 import { type Actor, diffRows, memberLabel, snapshot, writeLog } from '@/services/auditService';
+import { getZoneDayAndDate } from '@/utils/checkinUtils';
 
 export async function createActivity(input: CreateActivityInput, actor: Actor) {
   return db.transaction(async (tx) => {
@@ -28,13 +30,76 @@ export async function createActivity(input: CreateActivityInput, actor: Actor) {
   });
 }
 
-export async function getActivities(query: ActivityQueryInput) {
-  const { offset, limit, sortBy, order, search } = query;
+/** An activity is fresh during this number of days. Its freshness goes from 1 to 0. */
+export const FRESHNESS_DAYS = 30;
+
+/** The part of freshness in the score of an activity. The other part is its check-ins. */
+export const FRESHNESS_WEIGHT = 0.5;
+
+/**
+ * The columns carry their table name: Drizzle writes a bare "id" in a one-table query, which
+ * would be the id of the check-in inside the subquery.
+ */
+const checkinCount = sql<number>`(select count(*) from ${checkins} where ${checkins}.activity_id = ${activities}.id)`;
+
+const isEveryday = sql`(${activities.dayOfWeek} is not distinct from 'everyday')`;
+
+/**
+ * The activities of a day: the activities of every day, the periodic activities of that day
+ * of the week and the dated activities whose dates include that day.
+ */
+function todayCondition(day: string, date: string) {
+  return or(
+    eq(activities.dayOfWeek, 'everyday'),
+    and(eq(activities.isPeriodic, true), sql`${activities.dayOfWeek}::text = ${day}`),
+    and(
+      eq(activities.isPeriodic, false),
+      sql`${activities.startDate} <= ${date}`,
+      sql`${activities.endDate} >= ${date}`
+    )
+  );
+}
+
+/**
+ * The order of the check-in page (stem-acm/ACM-Frontend#207).
+ *
+ * First the activities of today only (a day of the week or dates), newest first. Then the
+ * activities of every day, best score first. The score is a weighted sum of two numbers
+ * between 0 and 1:
+ *
+ * - freshness: 1 at the creation, 0 after `FRESHNESS_DAYS` days;
+ * - check-ins: the number of check-ins, divided by the highest number among the activities
+ *   of every day in the list.
+ *
+ * So a new activity is near the top although it has no check-in, and goes down in a month
+ * if members do not choose it.
+ */
+function checkinPageOrder(now: Date) {
+  const ageDays = sql`(extract(epoch from (${now.toISOString()}::timestamptz at time zone 'UTC') - ${activities.createdAt}) / 86400.0)`;
+  const freshness = sql`least(1, greatest(0, 1 - ${ageDays} / ${FRESHNESS_DAYS}))`;
+  const mostCheckins = sql`max(case when ${isEveryday} then ${checkinCount} end) over ()`;
+  const popularity = sql`coalesce(${checkinCount}::float / nullif(${mostCheckins}, 0), 0)`;
+  const score = sql`(${FRESHNESS_WEIGHT} * ${freshness} + ${1 - FRESHNESS_WEIGHT} * ${popularity})`;
+  return [
+    sql`case when ${isEveryday} then 1 else 0 end`,
+    sql`case when ${isEveryday} then ${score} end desc nulls last`,
+    desc(activities.createdAt),
+    desc(activities.id),
+  ];
+}
+
+export async function getActivities(query: ActivityQueryInput, now = new Date()) {
+  const { offset, limit, sortBy, order, search, today } = query;
 
   // Build where conditions
   const conditions = [];
   if (search) {
     conditions.push(or(ilike(activities.name, `%${search}%`)));
+  }
+  if (today) {
+    // "Today" is the day in the time zone of the app, as for the opening hours.
+    const { day, date } = getZoneDayAndDate(now, await getTimezone());
+    conditions.push(todayCondition(day, date));
   }
 
   // Get total count
@@ -45,23 +110,32 @@ export async function getActivities(query: ActivityQueryInput) {
   const totalResult = await countQuery;
   const total = Number(totalResult[0]?.count || 0);
 
-  // Build query
-  let dataQuery = db.select().from(activities);
+  // Build query. `checkinCount` is the number of check-ins of the activity (#93).
+  let dataQuery = db
+    .select({
+      ...getTableColumns(activities),
+      checkinCount: checkinCount.mapWith(Number),
+    })
+    .from(activities);
   if (conditions.length > 0) {
     dataQuery = dataQuery.where(and(...conditions)) as typeof dataQuery;
   }
 
   // Apply sorting
   const orderBy = order === 'desc' ? desc : asc;
-  switch (sortBy) {
-    case 'name':
-      dataQuery = dataQuery.orderBy(orderBy(activities.name)) as typeof dataQuery;
-      break;
-    case 'createdAt':
-      dataQuery = dataQuery.orderBy(orderBy(activities.createdAt)) as typeof dataQuery;
-      break;
-    default:
-      dataQuery = dataQuery.orderBy(orderBy(activities.id)) as typeof dataQuery;
+  if (today) {
+    dataQuery = dataQuery.orderBy(...checkinPageOrder(now)) as typeof dataQuery;
+  } else {
+    switch (sortBy) {
+      case 'name':
+        dataQuery = dataQuery.orderBy(orderBy(activities.name)) as typeof dataQuery;
+        break;
+      case 'createdAt':
+        dataQuery = dataQuery.orderBy(orderBy(activities.createdAt)) as typeof dataQuery;
+        break;
+      default:
+        dataQuery = dataQuery.orderBy(orderBy(activities.id)) as typeof dataQuery;
+    }
   }
 
   // Apply pagination

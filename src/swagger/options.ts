@@ -111,6 +111,11 @@ const swaggerOptions: Options = {
               type: 'integer',
               example: 1,
             },
+            checkinCount: {
+              type: 'integer',
+              example: 42,
+              description: 'Number of check-ins of the activity. Only in the list of activities.',
+            },
             name: {
               type: 'string',
               example: 'Workshop',
