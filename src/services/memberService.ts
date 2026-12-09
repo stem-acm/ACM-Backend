@@ -135,11 +135,14 @@ function lastVisitCondition(
   lastVisit: NonNullable<MemberCountsQueryInput['lastVisit']>,
   { now, timeZone }: MemberFilterContext
 ): SQL {
+  // A Date in a raw `sql` needs the column encoder: postgres-js refuses a bare Date parameter.
+  const limit = (days: number) =>
+    sql.param(getZoneDayOffset(now, days, timeZone).start, checkins.checkInTime);
   switch (lastVisit) {
     case '30d':
-      return sql`${lastVisitSql} >= ${getZoneDayOffset(now, -30, timeZone).start}`;
+      return sql`${lastVisitSql} >= ${limit(-30)}`;
     case 'inactive90':
-      return sql`${lastVisitSql} < ${getZoneDayOffset(now, -90, timeZone).start}`;
+      return sql`${lastVisitSql} < ${limit(-90)}`;
     default:
       return sql`${lastVisitSql} is null`;
   }
