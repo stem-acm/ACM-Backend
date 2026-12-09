@@ -81,10 +81,24 @@ const lastVisitSql = sql<Date | null>`(
 const blank = (column: Column) => sql`(${column} is null or trim(${column}) = '')`;
 
 /**
- * An incomplete profile: one of the fields printed on the member card is empty (first name,
- * last name, title, photo, address).
+ * An incomplete profile (R3): at least one of these nine fields printed on the member card is
+ * empty: photo, title, first name, last name, join date, phone number, birth date, birth place,
+ * address. Occupation and place of work / study are on the card too, but the rule skips them.
  */
-const incompleteProfile = sql`(${blank(members.firstName)} or ${blank(members.lastName)} or ${members.title} is null or ${blank(members.profileImage)} or ${blank(members.address)})`;
+const incompleteProfile = sql`(${sql.join(
+  [
+    blank(members.profileImage),
+    sql`${members.title} is null`,
+    blank(members.firstName),
+    blank(members.lastName),
+    sql`${members.joinDate} is null`,
+    blank(members.phoneNumber),
+    sql`${members.birthDate} is null`,
+    blank(members.birthPlace),
+    blank(members.address),
+  ],
+  sql` or `
+)})`;
 
 /** The filter groups of the member list. The counts of a group leave its own filter out. */
 type MemberFilterGroup = 'occupations' | 'studyPlaces' | 'joined' | 'lastVisit';

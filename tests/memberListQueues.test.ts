@@ -41,7 +41,15 @@ for (const method of ['select', 'selectDistinct', 'insert', 'update', 'delete', 
 // 12:00 on 2026-12-09 in Indian/Antananarivo (UTC+3), the default time zone of the app.
 const NOW = new Date('2026-12-09T09:00:00Z');
 
-const complete = { title: 'Mr' as const, profileImage: 'photo.jpg', address: 'Lot 1' };
+// The card fields of R3 that the members below do not set themselves.
+const complete = {
+  title: 'Mr' as const,
+  profileImage: 'photo.jpg',
+  address: 'Lot 1',
+  phoneNumber: '0320000000',
+  birthDate: '2001-02-03',
+  birthPlace: 'Mahajanga',
+};
 // The comments give the tab of each member and the filter values it matches.
 const seed = {
   // print | month, 3m, year | 30d
@@ -85,10 +93,10 @@ const seed = {
   },
   // complete (no title, blank address) | no join date | never
   eric: {
+    ...complete,
     firstName: 'Eric',
     lastName: 'Razafy',
     title: null,
-    profileImage: 'photo.jpg',
     address: '   ',
     occupation: 'unemployed' as const,
     studyOrWorkPlace: null,
@@ -216,7 +224,7 @@ test('tab=print returns the complete profiles with no printed card', async () =>
   assert.deepEqual(await sorted({ tab: 'print' }), ['aina', 'coco']);
 });
 
-test('each empty card field alone makes a profile incomplete', async () => {
+test('each of the nine empty card fields alone makes a profile incomplete', async () => {
   const fields = [
     { firstName: ' ' },
     { lastName: null },
@@ -226,6 +234,12 @@ test('each empty card field alone makes a profile incomplete', async () => {
     { profileImage: '' },
     { address: null },
     { address: ' ' },
+    { joinDate: null },
+    { phoneNumber: null },
+    { phoneNumber: ' ' },
+    { birthDate: null },
+    { birthPlace: null },
+    { birthPlace: ' ' },
   ];
   for (const field of fields) {
     await testDb.update(members).set(field).where(eq(members.registrationNumber, id.coco));
@@ -236,11 +250,27 @@ test('each empty card field alone makes a profile incomplete', async () => {
     } finally {
       await testDb
         .update(members)
-        .set({ firstName: 'Coco', lastName: 'Rasoa', ...complete })
+        .set({ firstName: 'Coco', lastName: 'Rasoa', joinDate: '2026-02-01', ...complete })
         .where(eq(members.registrationNumber, id.coco));
     }
   }
   assert.deepEqual(await sorted({ tab: 'print' }), ['aina', 'coco']);
+});
+
+test('an empty occupation or place does not make a profile incomplete', async () => {
+  await testDb
+    .update(members)
+    .set({ occupation: null, studyOrWorkPlace: null })
+    .where(eq(members.registrationNumber, id.coco));
+  try {
+    assert.ok(!(await sorted({ tab: 'complete' })).includes('coco'));
+    assert.ok((await sorted({ tab: 'print' })).includes('coco'));
+  } finally {
+    await testDb
+      .update(members)
+      .set({ occupation: 'student', studyOrWorkPlace: 'ISPM' })
+      .where(eq(members.registrationNumber, id.coco));
+  }
 });
 
 // --- filters -------------------------------------------------------------------------------
