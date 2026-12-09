@@ -113,20 +113,29 @@ export const activities = pgTable('activities', {
 });
 
 // Checkins table
-export const checkins = pgTable('checkins', {
-  id: serial('id').primaryKey(),
-  registrationNumber: integer('registration_number')
-    .notNull()
-    .references(() => members.registrationNumber),
-  activityId: integer('activity_id')
-    .notNull()
-    .references(() => activities.id),
-  checkInTime: timestamp('check_in_time').notNull().defaultNow(),
-  checkOutTime: timestamp('check_out_time'),
-  visitReason: varchar('visit_reason', { length: 500 }),
-  createdAt: timestamp('created_at').notNull().defaultNow(),
-  updatedAt: timestamp('updated_at').notNull().defaultNow(),
-});
+export const checkins = pgTable(
+  'checkins',
+  {
+    id: serial('id').primaryKey(),
+    registrationNumber: integer('registration_number')
+      .notNull()
+      .references(() => members.registrationNumber),
+    activityId: integer('activity_id')
+      .notNull()
+      .references(() => activities.id),
+    checkInTime: timestamp('check_in_time').notNull().defaultNow(),
+    checkOutTime: timestamp('check_out_time'),
+    visitReason: varchar('visit_reason', { length: 500 }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('checkins_registration_number_check_in_time_idx').on(
+      table.registrationNumber,
+      table.checkInTime
+    ),
+  ]
+);
 
 export const volunteers = pgTable('volunteers', {
   id: serial('id').primaryKey(),

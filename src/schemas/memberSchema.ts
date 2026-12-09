@@ -54,6 +54,33 @@ export const markCardsPrintedSchema = z.object({
     .transform((ids) => [...new Set(ids)]),
 });
 
+export const MEMBER_TABS = ['all', 'print', 'complete'] as const;
+export const MEMBER_OCCUPATIONS = occupationEnum.options;
+export const MEMBER_JOINED = ['month', '3m', 'year', 'old'] as const;
+export const MEMBER_LAST_VISIT = ['30d', 'inactive90', 'never'] as const;
+
+/** A comma list of occupations. An unknown value is refused. */
+const occupationListSchema = z
+  .string()
+  .optional()
+  .transform((val) =>
+    (val ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+  )
+  .pipe(z.array(occupationEnum));
+
+/** The filters of the member list. `GET /members` and `GET /members/counts` share them. */
+const memberFilterShape = {
+  tab: z.enum(MEMBER_TABS).optional().default('all'),
+  search: z.string().optional(),
+  studyPlaces: z.string().optional(),
+  occupations: occupationListSchema,
+  joined: z.enum(MEMBER_JOINED).optional(),
+  lastVisit: z.enum(MEMBER_LAST_VISIT).optional(),
+};
+
 export const memberQuerySchema = z.object({
   offset: z
     .string()
@@ -66,16 +93,19 @@ export const memberQuerySchema = z.object({
       const parsed = val ? Number.parseInt(val, 10) : 50;
       return Math.min(parsed, 100);
     }),
-  search: z.string().optional(),
-  studyPlaces: z.string().optional(),
+  ...memberFilterShape,
   sortBy: z
-    .enum(['id', 'firstName', 'lastName', 'joinDate', 'name', 'createdAt'])
+    .enum(['id', 'firstName', 'lastName', 'joinDate', 'name', 'createdAt', 'lastVisit'])
     .optional()
     .default('id'),
   order: z.enum(['asc', 'desc']).optional().default('asc'),
 });
 
+export const memberCountsQuerySchema = z.object(memberFilterShape);
+
 export type CreateMemberInput = z.infer<typeof createMemberSchema>;
 export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
 export type MemberQueryInput = z.infer<typeof memberQuerySchema>;
+export type MemberCountsQueryInput = z.infer<typeof memberCountsQuerySchema>;
+export type MemberTab = (typeof MEMBER_TABS)[number];
 export type MarkCardsPrintedInput = z.infer<typeof markCardsPrintedSchema>;
