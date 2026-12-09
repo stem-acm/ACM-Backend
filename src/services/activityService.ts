@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
 import { activities, checkins, members } from '@/db/schema';
 import type {
@@ -45,8 +45,19 @@ export async function getActivities(query: ActivityQueryInput) {
   const totalResult = await countQuery;
   const total = Number(totalResult[0]?.count || 0);
 
-  // Build query
-  let dataQuery = db.select().from(activities);
+  // Build query. `checkinCount` is the number of check-ins of the activity: the check-in page
+  // sorts the recurring activities with it (#93).
+  let dataQuery = db
+    .select({
+      ...getTableColumns(activities),
+      // The columns carry their table name: Drizzle writes a bare "id" in a one-table query,
+      // which would be the id of the check-in inside the subquery.
+      checkinCount:
+        sql<number>`(select count(*) from ${checkins} where ${checkins}.activity_id = ${activities}.id)`.mapWith(
+          Number
+        ),
+    })
+    .from(activities);
   if (conditions.length > 0) {
     dataQuery = dataQuery.where(and(...conditions)) as typeof dataQuery;
   }
