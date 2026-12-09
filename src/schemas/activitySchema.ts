@@ -39,6 +39,14 @@ export const activityQuerySchema = z.object({
       if (val === 'false') return false;
       return undefined;
     }),
+  /**
+   * `true` gives the list of the check-in page: only the activities of today, in the order
+   * of the check-in page. `sortBy` and `order` are not used then.
+   */
+  today: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((val) => val === 'true'),
   sortBy: z.enum(['id', 'name', 'createdAt']).optional().default('id'),
   order: z.enum(['asc', 'desc']).optional().default('asc'),
   search: z.string().optional(),
