@@ -1,0 +1,1 @@
+CREATE INDEX "checkins_registration_number_check_in_time_idx" ON "checkins" USING btree ("registration_number","check_in_time");

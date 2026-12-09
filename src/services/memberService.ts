@@ -1,12 +1,29 @@
-import { and, asc, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  type Column,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { db } from '@/db/drizzle';
 import { activities, checkins, members, volunteers } from '@/db/schema';
-import type {
-  CreateMemberInput,
-  MemberQueryInput,
-  UpdateMemberInput,
+import {
+  type CreateMemberInput,
+  MEMBER_JOINED,
+  MEMBER_LAST_VISIT,
+  MEMBER_OCCUPATIONS,
+  type MemberCountsQueryInput,
+  type MemberQueryInput,
+  type MemberTab,
+  type UpdateMemberInput,
 } from '@/schemas/memberSchema';
+import { getTimezone } from '@/services/appSettingsService';
 import { type Actor, diffRows, memberLabel, snapshot, writeLog } from '@/services/auditService';
+import { getZoneDayAndDate, getZoneDayOffset } from '@/utils/checkinUtils';
 import { signQRCode } from '@/utils/qrUtils';
 import { searchCondition } from '@/utils/searchUtils';
 
@@ -50,31 +67,136 @@ export async function getStudyPlaces() {
     .sort();
 }
 
-export async function getMembers(query: MemberQueryInput) {
-  const { offset, limit, search, studyPlaces, sortBy, order } = query;
+/**
+ * The latest check-in time of the member of the outer query, or NULL. The two columns are
+ * written with their table: Drizzle leaves the table name out of a query on one table, and
+ * the two tables have a `registration_number` column.
+ */
+const lastVisitSql = sql<Date | null>`(
+  select max(${checkins}.${sql.identifier(checkins.checkInTime.name)}) from ${checkins}
+  where ${checkins}.${sql.identifier(checkins.registrationNumber.name)}
+    = ${members}.${sql.identifier(members.registrationNumber.name)}
+)`;
 
-  // Build where conditions
-  const conditions = [];
-  const searchFilter = searchCondition(search, [
+const blank = (column: Column) => sql`(${column} is null or trim(${column}) = '')`;
+
+/**
+ * An incomplete profile: one of the fields printed on the member card is empty (first name,
+ * last name, title, photo, address).
+ */
+const incompleteProfile = sql`(${blank(members.firstName)} or ${blank(members.lastName)} or ${members.title} is null or ${blank(members.profileImage)} or ${blank(members.address)})`;
+
+/** The filter groups of the member list. The counts of a group leave its own filter out. */
+type MemberFilterGroup = 'occupations' | 'studyPlaces' | 'joined' | 'lastVisit';
+
+/** The instant and the time zone that the date filters use. */
+interface MemberFilterContext {
+  now: Date;
+  timeZone: string;
+}
+
+function tabCondition(tab: MemberTab): SQL | undefined {
+  if (tab === 'print') return sql`(not ${incompleteProfile} and ${members.cardPrintedAt} is null)`;
+  if (tab === 'complete') return incompleteProfile;
+  return undefined;
+}
+
+function studyPlaceList(studyPlaces: string | undefined): string[] {
+  return (studyPlaces ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function joinedCondition(
+  joined: NonNullable<MemberCountsQueryInput['joined']>,
+  { now, timeZone }: MemberFilterContext
+): SQL {
+  const today = getZoneDayAndDate(now, timeZone).date;
+  const [year, month] = today.split('-');
+  switch (joined) {
+    case 'month': {
+      const next =
+        month === '12'
+          ? `${Number(year) + 1}-01-01`
+          : `${year}-${String(Number(month) + 1).padStart(2, '0')}-01`;
+      return sql`(${members.joinDate} >= ${`${year}-${month}-01`} and ${members.joinDate} < ${next})`;
+    }
+    case '3m':
+      return sql`${members.joinDate} >= ${getZoneDayOffset(now, -92, timeZone).date}`;
+    case 'year':
+      return sql`(${members.joinDate} >= ${`${year}-01-01`} and ${members.joinDate} < ${`${Number(year) + 1}-01-01`})`;
+    default:
+      return sql`${members.joinDate} < ${getZoneDayOffset(now, -365, timeZone).date}`;
+  }
+}
+
+function lastVisitCondition(
+  lastVisit: NonNullable<MemberCountsQueryInput['lastVisit']>,
+  { now, timeZone }: MemberFilterContext
+): SQL {
+  switch (lastVisit) {
+    case '30d':
+      return sql`${lastVisitSql} >= ${getZoneDayOffset(now, -30, timeZone).start}`;
+    case 'inactive90':
+      return sql`${lastVisitSql} < ${getZoneDayOffset(now, -90, timeZone).start}`;
+    default:
+      return sql`${lastVisitSql} is null`;
+  }
+}
+
+/**
+ * The conditions of the member list: the tab, the search and the filters, combined with AND.
+ * `getMembers` and `getMemberCounts` both use it. `tab` replaces the tab of the filters and
+ * `skip` leaves one filter group out: the counts need both.
+ */
+export function memberConditions(
+  filters: MemberCountsQueryInput,
+  context: MemberFilterContext,
+  options: { tab?: MemberTab; skip?: MemberFilterGroup } = {}
+): SQL[] {
+  const conditions: SQL[] = [];
+  const tab = tabCondition(options.tab ?? filters.tab);
+  if (tab) conditions.push(tab);
+
+  const searchFilter = searchCondition(filters.search, [
     members.firstName,
     members.lastName,
     sql<string>`cast(${members.registrationNumber} as text)`,
+    members.phoneNumber,
   ]);
   if (searchFilter) conditions.push(searchFilter);
-  if (studyPlaces) {
-    const places = studyPlaces
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (places.length > 0) {
-      conditions.push(inArray(members.studyOrWorkPlace, places));
-    }
-  }
 
+  const places = studyPlaceList(filters.studyPlaces);
+  if (options.skip !== 'studyPlaces' && places.length > 0) {
+    conditions.push(inArray(members.studyOrWorkPlace, places));
+  }
+  if (options.skip !== 'occupations' && filters.occupations.length > 0) {
+    conditions.push(inArray(members.occupation, filters.occupations));
+  }
+  if (options.skip !== 'joined' && filters.joined) {
+    conditions.push(joinedCondition(filters.joined, context));
+  }
+  if (options.skip !== 'lastVisit' && filters.lastVisit) {
+    conditions.push(lastVisitCondition(filters.lastVisit, context));
+  }
+  return conditions;
+}
+
+async function filterContext(now: Date): Promise<MemberFilterContext> {
+  return { now, timeZone: await getTimezone() };
+}
+
+/** `now` is the server clock. Tests pass it to read the date filters at a chosen instant. */
+export async function getMembers(query: MemberQueryInput, now: Date = new Date()) {
+  const { offset, limit, sortBy, order } = query;
+
+  const conditions = memberConditions(query, await filterContext(now));
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
   // Sorting. Every key ends with the registration number so that offset pages are stable.
   const direction = order === 'desc' ? desc : asc;
+  const nullsLast = (value: SQL) => sql`${value} nulls last`;
   let orderBy: SQL[];
   switch (sortBy) {
     case 'firstName':
@@ -84,7 +206,12 @@ export async function getMembers(query: MemberQueryInput) {
       orderBy = [direction(members.lastName), direction(members.registrationNumber)];
       break;
     case 'joinDate':
-      orderBy = [direction(members.joinDate), direction(members.registrationNumber)];
+      // Members with no join date come last in the two directions.
+      orderBy = [nullsLast(direction(members.joinDate)), direction(members.registrationNumber)];
+      break;
+    case 'lastVisit':
+      // Members with no visit come last in the two directions.
+      orderBy = [nullsLast(direction(lastVisitSql)), direction(members.registrationNumber)];
       break;
     case 'name':
       // Mirrors memberName() and the newest-first tie-break of sortTableRows() in the frontend.
@@ -106,7 +233,10 @@ export async function getMembers(query: MemberQueryInput) {
   const [totalResult, data] = await Promise.all([
     db.select({ count: sql<number>`count(*)` }).from(members).where(where),
     db
-      .select()
+      .select({
+        ...getTableColumns(members),
+        lastVisit: lastVisitSql.mapWith(checkins.checkInTime),
+      })
       .from(members)
       .where(where)
       .orderBy(...orderBy)
@@ -123,6 +253,76 @@ export async function getMembers(query: MemberQueryInput) {
       total,
       hasMore: offset + limit < total,
     },
+  };
+}
+
+/**
+ * The counts of the member list. `tabs`: the count of each tab with the search and all the
+ * filters. Each other group: the count of each option in the current tab, with the search
+ * and the other filters, without the filter of its own group.
+ */
+export async function getMemberCounts(filters: MemberCountsQueryInput, now: Date = new Date()) {
+  const context = await filterContext(now);
+  const where = (options: { tab?: MemberTab; skip?: MemberFilterGroup }) => {
+    const conditions = memberConditions(filters, context, options);
+    return conditions.length > 0 ? and(...conditions) : undefined;
+  };
+  const count = (condition: SQL | undefined) =>
+    condition ? sql<number>`count(*) filter (where ${condition})` : sql<number>`count(*)`;
+  const numbers = <T extends Record<string, unknown>>(row: T | undefined) =>
+    Object.fromEntries(Object.entries(row ?? {}).map(([key, value]) => [key, Number(value ?? 0)]));
+
+  const [tabRows, occupationRows, placeRows, joinedRows, lastVisitRows, places] = await Promise.all(
+    [
+      db
+        .select({
+          all: count(undefined),
+          print: count(tabCondition('print')),
+          complete: count(tabCondition('complete')),
+        })
+        .from(members)
+        .where(where({ tab: 'all' })),
+      db
+        .select({ value: members.occupation, count: sql<number>`count(*)` })
+        .from(members)
+        .where(where({ skip: 'occupations' }))
+        .groupBy(members.occupation),
+      db
+        .select({ value: members.studyOrWorkPlace, count: sql<number>`count(*)` })
+        .from(members)
+        .where(where({ skip: 'studyPlaces' }))
+        .groupBy(members.studyOrWorkPlace),
+      db
+        .select(
+          Object.fromEntries(
+            MEMBER_JOINED.map((value) => [value, count(joinedCondition(value, context))])
+          )
+        )
+        .from(members)
+        .where(where({ skip: 'joined' })),
+      db
+        .select(
+          Object.fromEntries(
+            MEMBER_LAST_VISIT.map((value) => [value, count(lastVisitCondition(value, context))])
+          )
+        )
+        .from(members)
+        .where(where({ skip: 'lastVisit' })),
+      getStudyPlaces(),
+    ]
+  );
+
+  const byOccupation = new Map(occupationRows.map((row) => [row.value, Number(row.count)]));
+  const byPlace = new Map(placeRows.map((row) => [row.value, Number(row.count)]));
+  return {
+    tabs: numbers(tabRows[0]),
+    occupations: Object.fromEntries(
+      MEMBER_OCCUPATIONS.map((value) => [value, byOccupation.get(value) ?? 0])
+    ),
+    // The same values as getStudyPlaces(). The count is the result of the place filter.
+    studyPlaces: Object.fromEntries(places.map((place) => [place, byPlace.get(place) ?? 0])),
+    joined: numbers(joinedRows[0]),
+    lastVisit: numbers(lastVisitRows[0]),
   };
 }
 

@@ -1,11 +1,12 @@
 import type { Request, Response } from 'express';
 import type { AuthRequest } from '@/middlewares/authMiddleware';
-import { memberQuerySchema } from '@/schemas/memberSchema';
+import { memberCountsQuerySchema, memberQuerySchema } from '@/schemas/memberSchema';
 import {
   createMember,
   deleteMember,
   getMemberById,
   getMemberByRegistrationNumber,
+  getMemberCounts,
   getMembers,
   getQRCodeData,
   getStudyPlaces,
@@ -69,6 +70,25 @@ export async function getAll(req: Request, res: Response): Promise<void> {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to retrieve members';
+    res.status(400).json({
+      success: false,
+      message,
+      data: null,
+    });
+  }
+}
+
+export async function getCounts(req: Request, res: Response): Promise<void> {
+  try {
+    const query = memberCountsQuerySchema.parse(req.query);
+    const counts = await getMemberCounts(query);
+    res.status(200).json({
+      success: true,
+      message: 'Member counts retrieved successfully',
+      data: counts,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to retrieve member counts';
     res.status(400).json({
       success: false,
       message,
