@@ -224,7 +224,7 @@ test('tab=print returns the complete profiles with no printed card', async () =>
   assert.deepEqual(await sorted({ tab: 'print' }), ['aina', 'coco']);
 });
 
-test('each of the nine empty card fields alone makes a profile incomplete', async () => {
+test('each of the eight empty card fields alone makes a profile incomplete', async () => {
   const fields = [
     { firstName: ' ' },
     { lastName: null },
@@ -234,7 +234,6 @@ test('each of the nine empty card fields alone makes a profile incomplete', asyn
     { profileImage: '' },
     { address: null },
     { address: ' ' },
-    { joinDate: null },
     { phoneNumber: null },
     { phoneNumber: ' ' },
     { birthDate: null },
@@ -257,10 +256,10 @@ test('each of the nine empty card fields alone makes a profile incomplete', asyn
   assert.deepEqual(await sorted({ tab: 'print' }), ['aina', 'coco']);
 });
 
-test('an empty occupation or place does not make a profile incomplete', async () => {
+test('an empty join date, occupation or place does not make a profile incomplete', async () => {
   await testDb
     .update(members)
-    .set({ occupation: null, studyOrWorkPlace: null })
+    .set({ joinDate: null, occupation: null, studyOrWorkPlace: null })
     .where(eq(members.registrationNumber, id.coco));
   try {
     assert.ok(!(await sorted({ tab: 'complete' })).includes('coco'));
@@ -268,7 +267,7 @@ test('an empty occupation or place does not make a profile incomplete', async ()
   } finally {
     await testDb
       .update(members)
-      .set({ occupation: 'student', studyOrWorkPlace: 'ISPM' })
+      .set({ joinDate: '2026-02-01', occupation: 'student', studyOrWorkPlace: 'ISPM' })
       .where(eq(members.registrationNumber, id.coco));
   }
 });
