@@ -48,7 +48,7 @@ const isEveryday = sql`(${activities.dayOfWeek} is not distinct from 'everyday')
  * The activities of a day: the activities of every day, the periodic activities of that day
  * of the week and the dated activities whose dates include that day.
  */
-function todayCondition(day: string, date: string) {
+export function todayCondition(day: string, date: string) {
   return or(
     eq(activities.dayOfWeek, 'everyday'),
     and(eq(activities.isPeriodic, true), sql`${activities.dayOfWeek}::text = ${day}`),
