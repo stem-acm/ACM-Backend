@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, ilike, isNull, or, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
 import { activities, checkins, members } from '@/db/schema';
 import type {
@@ -28,6 +28,33 @@ export async function createActivity(input: CreateActivityInput, actor: Actor) {
     });
     return newActivity;
   });
+}
+
+/**
+ * The activities of a day of the week for the filter of the admin list: those of that day
+ * and those of every day. `everyday` gives only the activities of every day.
+ */
+export function dayOfWeekCondition(day: NonNullable<ActivityQueryInput['dayOfWeek']>) {
+  if (day === 'everyday') return eq(activities.dayOfWeek, 'everyday');
+  return or(eq(activities.dayOfWeek, 'everyday'), eq(activities.dayOfWeek, day));
+}
+
+/**
+ * The activities of a period, `date` being today (YYYY-MM-DD). An activity without dates is
+ * current: it has no start and no end.
+ */
+export function periodCondition(period: NonNullable<ActivityQueryInput['period']>, date: string) {
+  switch (period) {
+    case 'upcoming':
+      return sql`${activities.startDate} > ${date}`;
+    case 'ended':
+      return sql`${activities.endDate} < ${date}`;
+    default:
+      return and(
+        or(isNull(activities.startDate), sql`${activities.startDate} <= ${date}`),
+        or(isNull(activities.endDate), sql`${activities.endDate} >= ${date}`)
+      );
+  }
 }
 
 /** An activity is fresh during this number of days. Its freshness goes from 1 to 0. */
@@ -89,7 +116,8 @@ function checkinPageOrder(now: Date) {
 }
 
 export async function getActivities(query: ActivityQueryInput, now = new Date()) {
-  const { offset, limit, sortBy, order, search, today, isActive } = query;
+  const { offset, limit, sortBy, order, search, today, isActive, isPeriodic, dayOfWeek, period } =
+    query;
 
   // Build where conditions
   const conditions = [];
@@ -100,10 +128,17 @@ export async function getActivities(query: ActivityQueryInput, now = new Date())
   if (isActive !== undefined) {
     conditions.push(eq(activities.isActive, isActive));
   }
-  if (today) {
+  if (isPeriodic !== undefined) {
+    conditions.push(eq(activities.isPeriodic, isPeriodic));
+  }
+  if (dayOfWeek) {
+    conditions.push(dayOfWeekCondition(dayOfWeek));
+  }
+  if (today || period) {
     // "Today" is the day in the time zone of the app, as for the opening hours.
     const { day, date } = getZoneDayAndDate(now, await getTimezone());
-    conditions.push(todayCondition(day, date));
+    if (today) conditions.push(todayCondition(day, date));
+    if (period) conditions.push(periodCondition(period, date));
   }
 
   // Get total count

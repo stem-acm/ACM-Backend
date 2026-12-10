@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createActivitySchema, updateActivitySchema } from '../src/schemas/activitySchema';
+import {
+  activityQuerySchema,
+  createActivitySchema,
+  updateActivitySchema,
+} from '../src/schemas/activitySchema';
 
 const validActivity = {
   name: 'Workshop',
@@ -70,4 +74,23 @@ test('update leaves isActive out unless it is given, and takes only a boolean (#
   assert.equal('isActive' in updateActivitySchema.parse({ name: 'Workshop' }), false);
   assert.equal(updateActivitySchema.parse({ isActive: false }).isActive, false);
   assert.equal(updateActivitySchema.safeParse({ isActive: 'false' }).success, false);
+});
+
+test('the list query reads the filters and rejects unknown values', () => {
+  const query = activityQuerySchema.parse({
+    isPeriodic: 'false',
+    dayOfWeek: 'monday',
+    period: 'upcoming',
+  });
+  assert.equal(query.isPeriodic, false);
+  assert.equal(query.dayOfWeek, 'monday');
+  assert.equal(query.period, 'upcoming');
+
+  const empty = activityQuerySchema.parse({});
+  assert.equal(empty.isPeriodic, undefined);
+  assert.equal(empty.dayOfWeek, undefined);
+  assert.equal(empty.period, undefined);
+
+  assert.equal(activityQuerySchema.safeParse({ dayOfWeek: 'sunday' }).success, false);
+  assert.equal(activityQuerySchema.safeParse({ period: 'soon' }).success, false);
 });
