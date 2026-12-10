@@ -89,12 +89,16 @@ function checkinPageOrder(now: Date) {
 }
 
 export async function getActivities(query: ActivityQueryInput, now = new Date()) {
-  const { offset, limit, sortBy, order, search, today } = query;
+  const { offset, limit, sortBy, order, search, today, isActive } = query;
 
   // Build where conditions
   const conditions = [];
   if (search) {
     conditions.push(or(ilike(activities.name, `%${search}%`)));
+  }
+  // Without `isActive`, the list has every activity: the admin table shows the inactive ones.
+  if (isActive !== undefined) {
+    conditions.push(eq(activities.isActive, isActive));
   }
   if (today) {
     // "Today" is the day in the time zone of the app, as for the opening hours.

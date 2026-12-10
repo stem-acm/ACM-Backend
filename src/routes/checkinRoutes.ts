@@ -71,6 +71,8 @@ const router: Router = Router();
  *         description: Invalid input, check-in outside the schedule, or already scanned for this slot
  *       404:
  *         description: Member or activity not found
+ *       409:
+ *         description: The activity is inactive (This activity is inactive)
  */
 router.post(
   '/',

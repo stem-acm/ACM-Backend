@@ -65,7 +65,8 @@ async function getTodayActivities(
       checkinCount: checkinCount.mapWith(Number),
     })
     .from(activities)
-    .where(todayCondition(day, date))
+    // An inactive activity takes no check-in: it is not on the program of the day (#92).
+    .where(and(todayCondition(day, date), eq(activities.isActive, true)))
     .orderBy(
       asc(activities.startTime),
       asc(activities.endTime),
@@ -174,7 +175,11 @@ export async function getDashboardStats(date?: string, now: Date = new Date()) {
   // Get total counts
   const [membersCount] = await db.select({ count: sql<number>`count(*)` }).from(members);
 
-  const [activitiesCount] = await db.select({ count: sql<number>`count(*)` }).from(activities);
+  // Only the active activities: the inactive ones take no new check-in (#92).
+  const [activitiesCount] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(activities)
+    .where(eq(activities.isActive, true));
 
   const [checkinCounts, overdueLoans, memberQueues, todayActivities] = await Promise.all([
     getCheckinCounts(now, today),
