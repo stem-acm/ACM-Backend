@@ -57,7 +57,7 @@ const router: Router = Router();
  *                       example: 100
  *                     activities:
  *                       type: integer
- *                       description: Total number of activities
+ *                       description: Number of active activities
  *                       example: 10
  *                     visitsToday:
  *                       type: integer
@@ -89,7 +89,7 @@ const router: Router = Router();
  *                       example: 37
  *                     todayActivities:
  *                       type: array
- *                       description: The activities of today, by start time
+ *                       description: The active activities of today, by start time
  *                       items:
  *                         type: object
  *                         properties:

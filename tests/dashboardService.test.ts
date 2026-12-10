@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { after, before, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import express from 'express';
@@ -203,6 +203,25 @@ test('getDashboardStats lists the activities of today with their check-ins of to
       [evening.id, 'English club', '17:00:00', '19:00:00', 0, 'later'],
     ]
   );
+});
+
+test('getDashboardStats counts and lists only the active activities (#92)', async () => {
+  const before = await getDashboardStats(undefined, NOW);
+  await testDb.update(activities).set({ isActive: false }).where(eq(activities.id, film.id));
+  try {
+    const stats = await getDashboardStats(undefined, NOW);
+    assert.equal(stats.activities, before.activities - 1);
+    assert.deepEqual(
+      stats.todayActivities.map((a) => [a.id, a.status]),
+      [
+        [morning.id, 'ended'],
+        [club.id, 'now'],
+        [evening.id, 'next'],
+      ]
+    );
+  } finally {
+    await testDb.update(activities).set({ isActive: true }).where(eq(activities.id, film.id));
+  }
 });
 
 test('getDashboardStats counts the visits of today in the time zone of the app', async () => {

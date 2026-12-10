@@ -60,3 +60,14 @@ test('an update that still carries image: null is accepted and the key is droppe
     name: 'Youth hackathon',
   });
 });
+
+test('create makes an activity active unless isActive is false (#92)', () => {
+  assert.equal(createActivitySchema.parse(validActivity).isActive, true);
+  assert.equal(createActivitySchema.parse({ ...validActivity, isActive: false }).isActive, false);
+});
+
+test('update leaves isActive out unless it is given, and takes only a boolean (#92)', () => {
+  assert.equal('isActive' in updateActivitySchema.parse({ name: 'Workshop' }), false);
+  assert.equal(updateActivitySchema.parse({ isActive: false }).isActive, false);
+  assert.equal(updateActivitySchema.safeParse({ isActive: 'false' }).success, false);
+});

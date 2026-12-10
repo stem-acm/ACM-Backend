@@ -25,6 +25,19 @@ class ActivityEventEmitter extends EventEmitter {
   public removeActivityListener(callback: (activity: unknown) => void): void {
     this.removeListener('new-activity', callback);
   }
+
+  /** An activity changed: its fields, or its active status (#92). */
+  public emitActivityUpdated(activity: unknown): void {
+    this.emit('activity-updated', activity);
+  }
+
+  public onActivityUpdated(callback: (activity: unknown) => void): void {
+    this.on('activity-updated', callback);
+  }
+
+  public removeActivityUpdatedListener(callback: (activity: unknown) => void): void {
+    this.removeListener('activity-updated', callback);
+  }
 }
 
 class CheckinEventEmitter extends EventEmitter {

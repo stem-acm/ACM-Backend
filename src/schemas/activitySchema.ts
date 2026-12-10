@@ -15,6 +15,8 @@ export const createActivitySchema = z.object({
   endTime: z.string().time(),
   startDate: z.string().date().nullable(),
   endDate: z.string().date().nullable(),
+  /** An inactive activity keeps its check-ins but takes no new check-in (#92). */
+  isActive: z.boolean().default(true),
 });
 
 export const updateActivitySchema = createActivitySchema.partial();

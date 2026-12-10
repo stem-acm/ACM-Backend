@@ -5,6 +5,7 @@ import { getRolePolicy } from '@/services/accessService';
 import { getTimezone } from '@/services/appSettingsService';
 import { getCheckinSchedule } from '@/services/checkinScheduleService';
 import {
+  ACTIVITY_INACTIVE,
   createCheckin,
   deleteCheckin,
   getCheckins,
@@ -30,7 +31,11 @@ export async function create(req: Request, res: Response): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to create check-in';
     const statusCode =
-      message === 'Member not found' || message === 'Activity not found' ? 404 : 400;
+      message === 'Member not found' || message === 'Activity not found'
+        ? 404
+        : message === ACTIVITY_INACTIVE
+          ? 409
+          : 400;
     res.status(statusCode).json({
       success: false,
       message,

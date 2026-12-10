@@ -23,7 +23,10 @@ export async function create(req: AuthRequest, res: Response): Promise<void> {
 
     const result = await createActivity(req.body, req.user);
 
-    eventEmitter.activityEmitter.emitActivity(result);
+    // The check-in pages list only active activities: an inactive one is not news to them.
+    if (result.isActive) {
+      eventEmitter.activityEmitter.emitActivity(result);
+    }
 
     res.status(201).json({
       success: true,
@@ -97,6 +100,8 @@ export async function update(req: AuthRequest, res: Response): Promise<void> {
     }
     const id = Number.parseInt(req.params.id, 10);
     const result = await updateActivity(id, req.body, req.user);
+    // Open check-in pages refresh their list, e.g. to drop a deactivated activity (#92).
+    eventEmitter.activityEmitter.emitActivityUpdated(result);
     res.status(200).json({
       success: true,
       message: 'Activity updated successfully',

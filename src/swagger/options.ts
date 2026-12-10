@@ -168,6 +168,12 @@ const swaggerOptions: Options = {
               nullable: true,
               example: '2024-06-01',
             },
+            isActive: {
+              type: 'boolean',
+              example: true,
+              description:
+                'An inactive activity keeps its check-ins but takes no new check-in. true by default.',
+            },
             createdBy: {
               type: 'integer',
               example: 1,

@@ -78,6 +78,13 @@
       "when": 1796841672311,
       "tag": "0010_dizzy_lorna_dane",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796924604808,
+      "tag": "0011_activity_is_active",
+      "breakpoints": true
     }
   ]
 }
