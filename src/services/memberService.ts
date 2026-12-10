@@ -108,7 +108,8 @@ interface MemberFilterContext {
   timeZone: string;
 }
 
-function tabCondition(tab: MemberTab): SQL | undefined {
+/** The condition of a work queue of the member list (R5 for `print`, R3 for `complete`). */
+export function tabCondition(tab: MemberTab): SQL | undefined {
   if (tab === 'print') return sql`(not ${incompleteProfile} and ${members.cardPrintedAt} is null)`;
   if (tab === 'complete') return incompleteProfile;
   return undefined;
