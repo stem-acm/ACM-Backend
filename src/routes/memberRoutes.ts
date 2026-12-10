@@ -62,7 +62,7 @@ const router: Router = Router();
  *           default: all
  *         description: >
  *           Work queue. `complete` returns the incomplete profiles: a field printed on the card
- *           (photo, title, first name, last name, join date, phone number, birth date, birth place, address) is empty. `print` returns the complete
+ *           (photo, title, first name, last name, phone number, birth date, birth place, address) is empty. `print` returns the complete
  *           profiles with no card print date.
  *       - in: query
  *         name: occupations
@@ -260,7 +260,7 @@ router.get(
  *           default: all
  *         description: >
  *           Work queue. `complete` returns the incomplete profiles: a field printed on the card
- *           (photo, title, first name, last name, join date, phone number, birth date, birth place, address) is empty. `print` returns the complete
+ *           (photo, title, first name, last name, phone number, birth date, birth place, address) is empty. `print` returns the complete
  *           profiles with no card print date.
  *       - in: query
  *         name: occupations
