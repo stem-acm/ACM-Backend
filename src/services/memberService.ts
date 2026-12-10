@@ -81,9 +81,9 @@ const lastVisitSql = sql<Date | null>`(
 const blank = (column: Column) => sql`(${column} is null or trim(${column}) = '')`;
 
 /**
- * An incomplete profile (R3): at least one of these nine fields printed on the member card is
- * empty: photo, title, first name, last name, join date, phone number, birth date, birth place,
- * address. Occupation and place of work / study are on the card too, but the rule skips them.
+ * An incomplete profile (R3): at least one of these eight fields printed on the member card is
+ * empty: photo, title, first name, last name, phone number, birth date, birth place, address.
+ * Join date, occupation and place of work / study are on the card too, but the rule skips them.
  */
 const incompleteProfile = sql`(${sql.join(
   [
@@ -91,7 +91,6 @@ const incompleteProfile = sql`(${sql.join(
     sql`${members.title} is null`,
     blank(members.firstName),
     blank(members.lastName),
-    sql`${members.joinDate} is null`,
     blank(members.phoneNumber),
     sql`${members.birthDate} is null`,
     blank(members.birthPlace),
