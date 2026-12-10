@@ -172,3 +172,90 @@ test('PUT /api/activities/:id toggles isActive and emits activity-updated (#92)'
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// --- Filters of the admin list -----------------------------------------------------------
+
+test('isPeriodic, dayOfWeek and period filter the list and its total', async () => {
+  // A Monday, at noon UTC: the same date in the time zone of the app.
+  const now = new Date('2026-06-15T12:00:00Z');
+  const base = { startTime: '08:00:00', endTime: '17:00:00', createdBy: user.id };
+  const extra = await testDb
+    .insert(activities)
+    .values([
+      { ...base, name: 'Monday club', isPeriodic: true, dayOfWeek: 'monday' as const },
+      { ...base, name: 'Tuesday club', isPeriodic: true, dayOfWeek: 'tuesday' as const },
+      {
+        ...base,
+        name: 'Ongoing camp',
+        isPeriodic: false,
+        dayOfWeek: null,
+        startDate: '2026-06-10',
+        endDate: '2026-06-20',
+      },
+      {
+        ...base,
+        name: 'Future camp',
+        isPeriodic: false,
+        dayOfWeek: null,
+        startDate: '2026-07-01',
+        endDate: '2026-07-02',
+      },
+      {
+        ...base,
+        name: 'Past camp',
+        isPeriodic: false,
+        dayOfWeek: null,
+        startDate: '2026-05-01',
+        endDate: '2026-05-02',
+      },
+    ])
+    .returning();
+  try {
+    const names = async (query: Record<string, string>) => {
+      const result = await getActivities(
+        activityQuerySchema.parse({ ...query, sortBy: 'name' }),
+        now
+      );
+      assert.equal(result.pagination.total, result.data.length);
+      return result.data.map((a) => a.name);
+    };
+
+    assert.deepEqual(await names({ isPeriodic: 'false' }), [
+      'Future camp',
+      'Ongoing camp',
+      'Past camp',
+    ]);
+    assert.deepEqual(await names({ isPeriodic: 'true', search: 'club' }), [
+      'Monday club',
+      'Tuesday club',
+    ]);
+
+    // A day gives its activities and those of every day; `everyday` only the latter.
+    assert.deepEqual(await names({ dayOfWeek: 'monday' }), [
+      'Busy',
+      'Empty',
+      'Monday club',
+      'Quiet',
+    ]);
+    assert.deepEqual(await names({ dayOfWeek: 'everyday' }), ['Busy', 'Empty', 'Quiet']);
+
+    // An activity without dates is current.
+    assert.deepEqual(await names({ period: 'current' }), [
+      'Busy',
+      'Empty',
+      'Monday club',
+      'Ongoing camp',
+      'Quiet',
+      'Tuesday club',
+    ]);
+    assert.deepEqual(await names({ period: 'upcoming' }), ['Future camp']);
+    assert.deepEqual(await names({ period: 'ended' }), ['Past camp']);
+
+    // The filters combine.
+    assert.deepEqual(await names({ period: 'current', isPeriodic: 'false' }), ['Ongoing camp']);
+  } finally {
+    for (const activity of extra) {
+      await testDb.delete(activities).where(eq(activities.id, activity.id));
+    }
+  }
+});

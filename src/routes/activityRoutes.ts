@@ -45,6 +45,28 @@ const router: Router = Router();
  *           Only the active (true) or the inactive (false) activities. Without it, the list has
  *           every activity.
  *       - in: query
+ *         name: isPeriodic
+ *         schema:
+ *           type: boolean
+ *         description: Only the periodic (true) or the one-off (false) activities.
+ *       - in: query
+ *         name: dayOfWeek
+ *         schema:
+ *           type: string
+ *           enum: [everyday, monday, tuesday, wednesday, thursday, friday, saturday]
+ *         description: >
+ *           The activities of that day and those of every day. `everyday` gives only the
+ *           activities of every day.
+ *       - in: query
+ *         name: period
+ *         schema:
+ *           type: string
+ *           enum: [current, upcoming, ended]
+ *         description: >
+ *           Compared with today in the time zone of the app. `current` has started and not
+ *           ended (an activity without dates is current), `upcoming` starts after today,
+ *           `ended` ended before today.
+ *       - in: query
  *         name: sortBy
  *         schema:
  *           type: string
