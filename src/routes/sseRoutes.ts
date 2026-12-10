@@ -201,6 +201,10 @@ router.get(
  * /api/sse/activities:
  *   get:
  *     summary: Server-Sent Events endpoint for real-time activity updates
+ *     description: >
+ *       Requires the activities.view permission. Sends `new-activity` with the activity when an
+ *       active activity is created, and `activity-updated` with the activity when one is
+ *       updated, including when it is activated or deactivated (`isActive`).
  *     tags: [SSE]
  *     responses:
  *       200:
@@ -241,13 +245,29 @@ router.get(
       }
     };
 
-    // Register the event handler
+    // A changed activity: its fields or its active status (#92).
+    const activityUpdatedHandler = async (activity: unknown) => {
+      try {
+        if (!(await streamPermissions(req, ['activities.view']))) {
+          res.end();
+          return;
+        }
+        const data = JSON.stringify({ type: 'activity-updated', data: activity });
+        res.write(`data: ${data}\n\n`);
+      } catch (error) {
+        logger.error('SSE: Error sending activity update event', error);
+      }
+    };
+
+    // Register the event handlers
     eventEmitter.activityEmitter.onActivity(activityHandler);
+    eventEmitter.activityEmitter.onActivityUpdated(activityUpdatedHandler);
     logger.info('SSE: Registered activity event handler');
 
     // Handle client disconnect
     res.on('close', () => {
       eventEmitter.activityEmitter.removeActivityListener(activityHandler);
+      eventEmitter.activityEmitter.removeActivityUpdatedListener(activityUpdatedHandler);
       logger.info('SSE: Client disconnected, removed event handler');
       res.end();
     });

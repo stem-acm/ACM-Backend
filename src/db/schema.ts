@@ -105,6 +105,8 @@ export const activities = pgTable('activities', {
   endTime: time('end_time').notNull(),
   startDate: date('start_date'),
   endDate: date('end_date'),
+  /** An inactive activity keeps its check-ins but takes no new check-in (#92). */
+  isActive: boolean('is_active').notNull().default(true),
   createdBy: integer('created_by')
     .notNull()
     .references(() => users.id),

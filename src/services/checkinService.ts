@@ -54,6 +54,9 @@ export async function findCheckinInSlot(
  * `checkInTime` of a request is not used, so a client cannot scan outside the schedule by
  * sending another time. Tests pass `now` to scan at a chosen instant.
  */
+/** The error of a check-in on an inactive activity. */
+export const ACTIVITY_INACTIVE = 'This activity is inactive';
+
 export async function createCheckin(input: CreateCheckinInput, now: Date = new Date()) {
   // Verify QR code signature to prevent forged badges
   if (!verifyQRCode({ registrationNumber: input.registrationNumber, signature: input.signature })) {
@@ -80,6 +83,11 @@ export async function createCheckin(input: CreateCheckinInput, now: Date = new D
 
   if (!activity) {
     throw new Error('Activity not found');
+  }
+
+  // A deactivated activity keeps its check-ins but takes no new one (#92).
+  if (!activity.isActive) {
+    throw new Error(ACTIVITY_INACTIVE);
   }
 
   const checkInTime = now;

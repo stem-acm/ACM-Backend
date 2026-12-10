@@ -26,7 +26,7 @@ const { APP_SETTINGS_ID } = await import('../src/services/appSettingsService');
 const { CHECKIN_SCHEDULE_KEY, getCheckinSchedule, saveCheckinSchedule } = await import(
   '../src/services/checkinScheduleService'
 );
-const { createCheckin } = await import('../src/services/checkinService');
+const { ACTIVITY_INACTIVE, createCheckin } = await import('../src/services/checkinService');
 const { signQRCode } = await import('../src/utils/qrUtils');
 const { generateToken } = await import('../src/utils/jwtUtils');
 const { default: settingsRoutes } = await import('../src/routes/settingsRoutes');
@@ -533,6 +533,32 @@ test('earlier scans get their slot from the current schedule', async () => {
     await scan('2026-11-11T07:00:00.000Z'); // Wednesday 10:00
   } finally {
     await resetSchedule();
+    await clearCheckins();
+  }
+});
+
+test('an inactive activity refuses a check-in with 409 and keeps its check-ins (#92)', async () => {
+  await clearCheckins();
+  await scan('2026-11-09T06:00:00.000Z'); // Monday 09:00: accepted while the activity is active
+  await testDb.update(activities).set({ isActive: false }).where(eq(activities.id, activity.id));
+  try {
+    await assert.rejects(scan('2026-11-09T12:30:00.000Z'), { message: ACTIVITY_INACTIVE });
+    await withServer(async (api) => {
+      const response = await call(`${api}/checkins`, admin.token, 'POST', {
+        registrationNumber: member.registrationNumber,
+        signature: signQRCode(member.registrationNumber).signature,
+        activityId: activity.id,
+      });
+      assert.equal(response.status, 409);
+      assert.equal(response.body.message, ACTIVITY_INACTIVE);
+    });
+    const rows = await testDb
+      .select()
+      .from(checkins)
+      .where(eq(checkins.registrationNumber, member.registrationNumber));
+    assert.equal(rows.length, 1);
+  } finally {
+    await testDb.update(activities).set({ isActive: true }).where(eq(activities.id, activity.id));
     await clearCheckins();
   }
 });

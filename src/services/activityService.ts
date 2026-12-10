@@ -48,7 +48,7 @@ const isEveryday = sql`(${activities.dayOfWeek} is not distinct from 'everyday')
  * The activities of a day: the activities of every day, the periodic activities of that day
  * of the week and the dated activities whose dates include that day.
  */
-function todayCondition(day: string, date: string) {
+export function todayCondition(day: string, date: string) {
   return or(
     eq(activities.dayOfWeek, 'everyday'),
     and(eq(activities.isPeriodic, true), sql`${activities.dayOfWeek}::text = ${day}`),
@@ -89,12 +89,16 @@ function checkinPageOrder(now: Date) {
 }
 
 export async function getActivities(query: ActivityQueryInput, now = new Date()) {
-  const { offset, limit, sortBy, order, search, today } = query;
+  const { offset, limit, sortBy, order, search, today, isActive } = query;
 
   // Build where conditions
   const conditions = [];
   if (search) {
     conditions.push(or(ilike(activities.name, `%${search}%`)));
+  }
+  // Without `isActive`, the list has every activity: the admin table shows the inactive ones.
+  if (isActive !== undefined) {
+    conditions.push(eq(activities.isActive, isActive));
   }
   if (today) {
     // "Today" is the day in the time zone of the app, as for the opening hours.

@@ -41,7 +41,9 @@ const router: Router = Router();
  *         name: isActive
  *         schema:
  *           type: boolean
- *         description: Filter by active status
+ *         description: >
+ *           Only the active (true) or the inactive (false) activities. Without it, the list has
+ *           every activity.
  *       - in: query
  *         name: sortBy
  *         schema:
@@ -209,6 +211,10 @@ router.post(
  *                 type: string
  *               isActive:
  *                 type: boolean
+ *                 description: >
+ *                   false deactivates the activity, true activates it again. An inactive
+ *                   activity keeps its check-ins but takes no new check-in. The change is in the
+ *                   audit log (activity.updated) and on the SSE activities stream.
  *     responses:
  *       200:
  *         description: Activity updated successfully
