@@ -1,11 +1,10 @@
 import { and, asc, count, eq, gt, gte, isNull, lte, or, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
-import { activities, bookLoans, checkins, members } from '@/db/schema';
+import { activities, bookLoans, checkins, members, visitorBadges } from '@/db/schema';
 import type { OverdueLoans, TodayActivity, TodayActivityStatus } from '@/schemas/dashboardSchema';
 import { todayCondition } from '@/services/activityService';
 import { getTimezone } from '@/services/appSettingsService';
 import { bookLoanStatusCondition } from '@/services/bookLoanService';
-import { withCheckinDetails } from '@/services/checkinService';
 import { tabCondition } from '@/services/memberService';
 import { getZoneDayAndDate, getZoneDayAndTime, getZoneDayOffset } from '@/utils/checkinUtils';
 
@@ -151,8 +150,41 @@ export async function getDashboardStats(date?: string, now: Date = new Date()) {
     .from(checkins)
     .where(and(gte(checkins.checkInTime, listDay.start), lte(checkins.checkInTime, listDay.end)));
 
-  // Get the member or the visitor badge, and the activity, of each check-in (#56)
-  const checkinsWithDetails = await withCheckinDetails(checkinsList);
+  // Get member (or visitor badge, #56) and activity details for each check-in
+  const checkinsWithDetails = await Promise.all(
+    checkinsList.map(async (checkin) => {
+      const [member] =
+        checkin.registrationNumber === null
+          ? []
+          : await db
+              .select()
+              .from(members)
+              .where(eq(members.registrationNumber, checkin.registrationNumber))
+              .limit(1);
+
+      const [visitorBadge] =
+        checkin.visitorBadgeId === null
+          ? []
+          : await db
+              .select({ id: visitorBadges.id, label: visitorBadges.label })
+              .from(visitorBadges)
+              .where(eq(visitorBadges.id, checkin.visitorBadgeId))
+              .limit(1);
+
+      const [activity] = await db
+        .select()
+        .from(activities)
+        .where(eq(activities.id, checkin.activityId))
+        .limit(1);
+
+      return {
+        ...checkin,
+        Member: member || null,
+        VisitorBadge: visitorBadge || null,
+        Activity: activity || null,
+      };
+    })
+  );
 
   // Get total counts
   const [membersCount] = await db.select({ count: sql<number>`count(*)` }).from(members);

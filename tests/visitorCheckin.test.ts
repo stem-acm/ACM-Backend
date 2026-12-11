@@ -386,6 +386,27 @@ test('the list is sorted by id, with the last check-in and the number of check-i
   await deleteVisitorBadge(second.id, admin.actor);
 });
 
+test('the list gives the number of the next badge, also after the newest badge is deleted', async () => {
+  const kept = await newBadge();
+  const deleted = await newBadge();
+  await deleteVisitorBadge(deleted.id, admin.actor);
+  await withServer(async (api) => {
+    // The highest id is now the id of `kept`, but the number of `deleted` is not given again.
+    const list = await call(`${api}/visitor-badges`, admin.token);
+    assert.equal(list.body.nextNumber, deleted.id + 1);
+    const created = await call(`${api}/visitor-badges`, admin.token, 'POST', {
+      label: 'Visitor next number',
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.data.id, list.body.nextNumber);
+    // Reading the list takes no number.
+    const again = await call(`${api}/visitor-badges`, admin.token);
+    assert.equal(again.body.nextNumber, created.body.data.id + 1);
+    await deleteVisitorBadge(created.body.data.id, admin.actor);
+  });
+  await deleteVisitorBadge(kept.id, admin.actor);
+});
+
 test('a badge with a check-in is not deleted: 409, and nothing is deleted', async () => {
   await clearCheckins();
   const badge = await newBadge();

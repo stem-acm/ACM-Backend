@@ -3,6 +3,7 @@ import type { AuthRequest } from '@/middlewares/authMiddleware';
 import {
   createVisitorBadge,
   deleteVisitorBadge,
+  getNextVisitorBadgeNumber,
   getVisitorBadgeQRCode,
   getVisitorBadges,
   updateVisitorBadge,
@@ -32,8 +33,8 @@ function unauthorized(res: Response): void {
 
 export async function getAll(_req: AuthRequest, res: Response): Promise<void> {
   try {
-    const data = await getVisitorBadges();
-    res.status(200).json({ success: true, message: 'Visitor badges', data });
+    const [data, nextNumber] = await Promise.all([getVisitorBadges(), getNextVisitorBadgeNumber()]);
+    res.status(200).json({ success: true, message: 'Visitor badges', data, nextNumber });
   } catch (error) {
     fail(res, error, 'Failed to retrieve the visitor badges');
   }

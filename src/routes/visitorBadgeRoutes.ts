@@ -25,7 +25,9 @@ const withId = validateRequest(z.object({ params: visitorBadgeParamsSchema }));
  *     description: >
  *       The visitor badges sorted by id, each with the time of its last check-in
  *       (lastCheckinAt) and its number of check-ins (checkinCount). Only a badge without a
- *       check-in can be deleted. Requires the visitors.badges permission.
+ *       check-in can be deleted. nextNumber is the number that the next new badge gets: a
+ *       number is never given again, so after a deletion it is not the highest id + 1.
+ *       Requires the visitors.badges permission.
  *     tags: [Visitor badges]
  *     security:
  *       - bearerAuth: []
@@ -47,6 +49,9 @@ const withId = validateRequest(z.object({ params: visitorBadgeParamsSchema }));
  *                   type: array
  *                   items:
  *                     $ref: '#/components/schemas/VisitorBadge'
+ *                 nextNumber:
+ *                   type: integer
+ *                   example: 6
  *       401:
  *         description: Authentication required
  *       403:

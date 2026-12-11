@@ -203,11 +203,9 @@ const swaggerOptions: Options = {
               type: 'integer',
               example: 1,
             },
-            registrationNumber: {
+            memberId: {
               type: 'integer',
-              nullable: true,
               example: 1,
-              description: 'The member of the check-in; null for the check-in of a visitor badge.',
             },
             visitorBadgeId: {
               type: 'integer',

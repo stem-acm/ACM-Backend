@@ -1,4 +1,4 @@
-import { asc, count, eq, max } from 'drizzle-orm';
+import { asc, count, eq, max, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
 import { checkins, visitorBadges } from '@/db/schema';
 import type {
@@ -50,6 +50,21 @@ export async function getVisitorBadges() {
     lastCheckinAt: lastCheckinAt ?? null,
     checkinCount: Number(checkinCount ?? 0),
   }));
+}
+
+/**
+ * The number that the next new badge gets: the next value of the sequence of the ids. A number
+ * is never given again, so after a deletion it is not "the highest id + 1". Reading the
+ * sequence does not take a number.
+ */
+export async function getNextVisitorBadgeNumber(): Promise<number> {
+  const [row] = await db
+    .select({
+      lastValue: sql<string>`last_value`,
+      isCalled: sql<boolean>`is_called`,
+    })
+    .from(sql`visitor_badges_id_seq`);
+  return Number(row.lastValue) + (row.isCalled ? 1 : 0);
 }
 
 export async function getVisitorBadgeById(id: number) {
