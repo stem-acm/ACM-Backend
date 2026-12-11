@@ -8,6 +8,7 @@ const isoDateTimeSchema = z
 /**
  * The body of `POST /api/checkins`. There is no `checkInTime`: the server clock is the
  * check-in time, and an unknown field such as `checkInTime` is removed by the parse.
+ * The mobile app sends `source: 'mobile'`: its check-ins write an audit log (#110).
  */
 export const createCheckinSchema = z.object({
   registrationNumber: z.number(),
@@ -15,6 +16,7 @@ export const createCheckinSchema = z.object({
   activityId: z.number().int().positive('Activity ID must be a positive integer'),
   checkOutTime: isoDateTimeSchema,
   visitReason: z.string().max(500, 'Visit reason must be less than 500 characters').optional(),
+  source: z.literal('mobile').optional(),
 });
 
 export const checkinQuerySchema = z.object({

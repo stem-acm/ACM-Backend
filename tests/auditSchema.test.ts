@@ -22,9 +22,9 @@ function fields(query: Record<string, unknown>): string[] {
   return parsed.error.issues.map((issue) => issue.path.join('.'));
 }
 
-test('there are 27 log types, each one written once', () => {
-  assert.equal(LOG_TYPES.length, 27);
-  assert.equal(new Set(LOG_TYPES).size, 27);
+test('there are 29 log types, each one written once', () => {
+  assert.equal(LOG_TYPES.length, 29);
+  assert.equal(new Set(LOG_TYPES).size, 29);
 });
 
 test('each log type belongs to one of the 8 entities, and each entity has a log type', () => {
@@ -39,9 +39,9 @@ test('each log type belongs to one of the 8 entities, and each entity has a log 
   assert.deepEqual([...used].sort(), [...LOG_ENTITIES].sort());
 });
 
-test('a new check-in has no log type: check-ins only have delete types', () => {
+test('check-ins have the create type of the mobile app (#110) and the delete types', () => {
   const checkinTypes = LOG_TYPES.filter((type) => type.startsWith('checkin.'));
-  assert.deepEqual(checkinTypes, ['checkin.deleted', 'checkin.cascade_deleted']);
+  assert.deepEqual(checkinTypes, ['checkin.created', 'checkin.deleted', 'checkin.cascade_deleted']);
 });
 
 test('no entity has a log type for a write that the API cannot do', () => {
@@ -49,7 +49,6 @@ test('no entity has a log type for a write that the API cannot do', () => {
   assert.equal(types.includes('user.deleted'), false);
   assert.equal(types.includes('role_policy.deleted'), false);
   assert.equal(types.includes('book_loan.deleted'), false);
-  assert.equal(types.includes('checkin.created'), false);
   assert.equal(types.includes('checkin.updated'), false);
 });
 

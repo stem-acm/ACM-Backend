@@ -49,18 +49,38 @@ export async function findCheckinInSlot(
   );
 }
 
+/** The error of a check-in on an inactive activity. */
+export const ACTIVITY_INACTIVE = 'This activity is inactive';
+
+/** The error of a check-in of the member linked to the signed-in account (#111). */
+export const OWN_BADGE = 'You cannot check in your own badge';
+
+/** The signed-in user of a check-in, with the member linked to the account, if any. */
+export type CheckinActor = Actor & { memberId?: number | null };
+
 /**
  * Creates a check-in at `now`. The HTTP route always passes the server clock: the
  * `checkInTime` of a request is not used, so a client cannot scan outside the schedule by
  * sending another time. Tests pass `now` to scan at a chosen instant.
+ *
+ * `actor` is the signed-in user. A check-in of the mobile app (`source: 'mobile'`) writes one
+ * `checkin.created` audit row in the transaction of the insert; without `source` (the kiosk)
+ * no log is written. An account with a linked member never checks in that member, whatever
+ * the source: its own check-in is made at the kiosk, whose account has no linked member.
  */
-/** The error of a check-in on an inactive activity. */
-export const ACTIVITY_INACTIVE = 'This activity is inactive';
-
-export async function createCheckin(input: CreateCheckinInput, now: Date = new Date()) {
+export async function createCheckin(
+  input: CreateCheckinInput,
+  actor: CheckinActor,
+  now: Date = new Date()
+) {
   // Verify QR code signature to prevent forged badges
   if (!verifyQRCode({ registrationNumber: input.registrationNumber, signature: input.signature })) {
     throw new Error('Invalid QR code signature');
+  }
+
+  // After the signature check: a forged badge keeps its own error.
+  if (typeof actor.memberId === 'number' && actor.memberId === input.registrationNumber) {
+    throw new Error(OWN_BADGE);
   }
 
   // Find member by registration number
@@ -122,16 +142,36 @@ export async function createCheckin(input: CreateCheckinInput, now: Date = new D
     throw new Error('Already scanned for this half day');
   }
 
-  const [newCheckin] = await db
-    .insert(checkins)
-    .values({
-      registrationNumber: member.registrationNumber,
-      activityId: input.activityId,
-      checkInTime,
-      checkOutTime,
-      visitReason: input.visitReason,
-    })
-    .returning();
+  const newCheckin = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(checkins)
+      .values({
+        registrationNumber: member.registrationNumber,
+        activityId: input.activityId,
+        checkInTime,
+        checkOutTime,
+        visitReason: input.visitReason,
+      })
+      .returning();
+    if (input.source === 'mobile') {
+      await writeLog(tx, actor, {
+        type: 'checkin.created',
+        entity: 'checkins',
+        entityId: created.id,
+        entityLabel: `${memberLabel(member)}, ${activity.name}`,
+        parentEntity: 'members',
+        parentId: member.registrationNumber,
+        parentLabel: memberLabel(member),
+        changes: {
+          activityId: activity.id,
+          activityName: activity.name,
+          checkInTime: created.checkInTime,
+          checkOutTime: created.checkOutTime,
+        },
+      });
+    }
+    return created;
+  });
 
   // Return the complete checkin with member and activity details for SSE
   return {
@@ -311,7 +351,7 @@ export const VERIFY_STATUSES = [
 export type VerifyStatus = (typeof VERIFY_STATUSES)[number];
 
 /** The URL path of the photo of a member, or `null` without a photo. */
-function photoUrl(profileImage: string | null): string | null {
+export function photoUrl(profileImage: string | null): string | null {
   return profileImage ? `/uploads/${profileImage}` : null;
 }
 

@@ -106,6 +106,7 @@ async function allCheckins() {
 function scan(registrationNumber: number, iso: string) {
   return createCheckin(
     { registrationNumber, signature: badge(registrationNumber).signature, activityId: activity.id },
+    admin.actor,
     new Date(iso)
   );
 }

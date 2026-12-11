@@ -11,13 +11,18 @@ import {
   getCheckins,
   getCheckinsByRegistrationNumber,
   getInRoomCheckins,
+  OWN_BADGE,
   verifyBadge,
 } from '@/services/checkinService';
 import eventEmitter from '@/utils/eventEmitter';
 
-export async function create(req: Request, res: Response): Promise<void> {
+export async function create(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const result = await createCheckin(req.body);
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized', data: null });
+      return;
+    }
+    const result = await createCheckin(req.body, req.user);
 
     // Emit real-time event for new check-in
     console.log('Emitting new check-in event:', result);
@@ -30,6 +35,10 @@ export async function create(req: Request, res: Response): Promise<void> {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to create check-in';
+    if (message === OWN_BADGE) {
+      res.status(403).json({ success: false, message, code: 'OWN_BADGE', data: null });
+      return;
+    }
     const statusCode =
       message === 'Member not found' || message === 'Activity not found'
         ? 404

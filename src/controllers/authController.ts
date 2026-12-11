@@ -1,6 +1,12 @@
 import type { Request, Response } from 'express';
 import type { AuthRequest } from '@/middlewares/authMiddleware';
-import { loginUser, registerUser, updateOwnProfile, verifyUserToken } from '@/services/userService';
+import {
+  getOwnMemberCard,
+  loginUser,
+  registerUser,
+  updateOwnProfile,
+  verifyUserToken,
+} from '@/services/userService';
 import { verifyToken } from '@/utils/jwtUtils';
 
 export async function login(req: Request, res: Response): Promise<void> {
@@ -103,5 +109,30 @@ export async function updateProfile(req: AuthRequest, res: Response): Promise<vo
           ? 409
           : 500;
     res.status(status).json({ success: false, message, data: null });
+  }
+}
+
+/** The member card of the signed-in account. The member comes from the account only. */
+export async function getCard(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Authentication required', data: null });
+      return;
+    }
+    const card = await getOwnMemberCard(req.user.id);
+    if (!card) {
+      res.status(404).json({
+        success: false,
+        message: 'No member linked to this account',
+        code: 'NO_LINKED_MEMBER',
+        data: null,
+      });
+      return;
+    }
+    res.status(200).json({ success: true, message: 'Member card', data: card });
+  } catch {
+    res
+      .status(500)
+      .json({ success: false, message: 'Failed to retrieve the member card', data: null });
   }
 }

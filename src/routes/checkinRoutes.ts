@@ -25,7 +25,13 @@ const router: Router = Router();
  *     description: >
  *       Create a new check-in record for a member and activity. The check-in time is the
  *       server clock: it must be inside a slot of the check-in schedule. The checkOutTime must
- *       be after it.
+ *       be after it. The mobile app sends source "mobile": the check-in then writes one
+ *       checkin.created audit log row (actor: the signed-in user; parent: the member; changes:
+ *       the activity, the check-in time and the leaving time), in the transaction of the
+ *       check-in. Without source (the kiosk) no audit log is written. An account with a linked
+ *       member cannot check in that member, whatever the source: the answer is 403 with the
+ *       code OWN_BADGE and nothing is created. An account with no linked member (the kiosk
+ *       account) is not concerned.
  *     tags: [Check-ins]
  *     requestBody:
  *       required: true
@@ -51,6 +57,10 @@ const router: Router = Router();
  *                 type: string
  *                 maxLength: 500
  *                 example: Attending workshop
+ *               source:
+ *                 type: string
+ *                 enum: [mobile]
+ *                 description: Sent by the mobile app only; the check-in then writes an audit log
  *     responses:
  *       201:
  *         description: Check-in created successfully
@@ -69,6 +79,28 @@ const router: Router = Router();
  *                   $ref: '#/components/schemas/Checkin'
  *       400:
  *         description: Invalid input, check-in outside the schedule, or already scanned for this slot
+ *       403:
+ *         description: >
+ *           Access denied, or the badge is the badge of the member linked to the signed-in
+ *           account (code OWN_BADGE)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: You cannot check in your own badge
+ *                 code:
+ *                   type: string
+ *                   example: OWN_BADGE
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
  *       404:
  *         description: Member or activity not found
  *       409:
