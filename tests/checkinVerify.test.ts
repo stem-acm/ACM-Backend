@@ -360,6 +360,7 @@ test('a member scanned in the current slot is CHECKED_IN with the activity name'
       lastName: 'Rakoto',
       photoUrl: '/uploads/members/3f1c2a.jpg',
     },
+    visitorBadge: null,
     slot: { day: 'tuesday', start: '08:00', end: '12:00' },
     checkIn: { id: created.id, time: created.checkInTime, activity: 'English Club' },
     nextSlot: { day: 'tuesday', start: '15:00', end: '18:00' },

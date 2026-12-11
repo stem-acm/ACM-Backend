@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
-import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import express from 'express';
@@ -25,14 +25,15 @@ const { db } = await import('../src/db/drizzle');
 const schema = await import('../src/db/schema');
 const { defaultPermissions } = await import('../src/services/accessService');
 const { deleteActivity } = await import('../src/services/activityService');
-const { createCheckin, deleteCheckin, getCheckins, getInRoomCheckins, toInRoomItem } = await import(
-  '../src/services/checkinService'
-);
+const { createCheckin, deleteCheckin, getCheckins, getInRoomCheckins, toInRoomItem, verifyBadge } =
+  await import('../src/services/checkinService');
 const { getDashboardStats } = await import('../src/services/dashboardService');
 const { createVisitorBadge, deleteVisitorBadge, updateVisitorBadge } = await import(
   '../src/services/visitorBadgeService'
 );
-const { checkinQuerySchema, createCheckinSchema } = await import('../src/schemas/checkinSchema');
+const { checkinQuerySchema, createCheckinSchema, verifyBadgeSchema } = await import(
+  '../src/schemas/checkinSchema'
+);
 const { signQRCode, signVisitorBadge, verifyQRCode, verifyVisitorBadge } = await import(
   '../src/utils/qrUtils'
 );
@@ -219,7 +220,7 @@ test('a visitor signature is never valid as a member signature, and the reverse'
   assert.equal(verifyQRCode({ registrationNumber: 5, signature: visitor.signature }), false);
 });
 
-test('the body of POST /api/checkins is a member badge or a visitor badge', () => {
+test('the bodies of POST /api/checkins and /verify are a member badge or a visitor badge', () => {
   const visitor = createCheckinSchema.parse({ visitorBadgeId: 3, signature: 's', activityId: 1 });
   assert.deepEqual(visitor, { visitorBadgeId: 3, signature: 's', activityId: 1 });
   // A visitor body has no visit reason: the parse drops it.
@@ -250,6 +251,11 @@ test('the body of POST /api/checkins is a member badge or a visitor badge', () =
     createCheckinSchema.safeParse({ visitorBadgeId: 0, signature: 's', activityId: 1 }).success,
     false
   );
+  assert.deepEqual(verifyBadgeSchema.parse({ visitorBadgeId: 3, signature: 's' }), {
+    visitorBadgeId: 3,
+    signature: 's',
+  });
+  assert.equal(verifyBadgeSchema.safeParse({ visitorBadgeId: '3', signature: 's' }).success, false);
 });
 
 // --- Visitor badges -----------------------------------------------------------------------
@@ -675,4 +681,124 @@ test('cascade: deleting an activity deletes its visitor check-ins, with their la
   assert.equal((await testDb.select().from(checkins)).length, 0);
   // Its check-ins are gone: the badge can be deleted.
   await deleteVisitorBadge(badge.id, admin.actor);
+});
+
+// --- Verify -------------------------------------------------------------------------------
+
+async function verifyVisitor(visitorBadgeId: number, signature: string, iso: string) {
+  const from = await lastLogId();
+  const result = await verifyBadge({ visitorBadgeId, signature }, volunteer.actor, new Date(iso));
+  const logs = await logsSince(from, 'visitor_badge.verified');
+  assert.equal(logs.length, 1);
+  const [log] = logs;
+  assert.equal(log.entity, 'visitor_badges');
+  assert.equal(log.entityId, String(visitorBadgeId));
+  assert.deepEqual(log.changes, {
+    status: result.status,
+    slot: result.slot ? `${result.slot.day}-${result.slot.start}` : null,
+    checkinId: result.checkIn?.id ?? null,
+  });
+  assert.equal(JSON.stringify(log).includes(signature), false);
+  assert.equal(result.member, null);
+  return { result, log };
+}
+
+test('verify: the four statuses of a visitor badge', async () => {
+  await clearCheckins();
+  const badge = await newBadge('Visitor 21');
+  const inactive = await newBadge('Visitor 22');
+  await updateVisitorBadge(inactive.id, { isActive: false }, admin.actor);
+  const signature = signVisitorBadge(badge.id).signature;
+  try {
+    // INVALID_BADGE: wrong signature, member signature, unknown badge, inactive badge.
+    for (const [id, sig] of [
+      [badge.id, 'f00df00d'],
+      [badge.id, signQRCode(badge.id).signature],
+      [999999, signVisitorBadge(999999).signature],
+      [inactive.id, signVisitorBadge(inactive.id).signature],
+    ] as const) {
+      const { result } = await verifyVisitor(id, sig, IN_SLOT);
+      assert.equal(result.status, 'INVALID_BADGE');
+      assert.equal(result.visitorBadge, null);
+      assert.equal(result.slot, null);
+    }
+    const unknown = await verifyVisitor(999999, signVisitorBadge(999999).signature, IN_SLOT);
+    assert.equal(unknown.log.entityLabel, 'Unknown visitor badge #999999');
+
+    // NO_SLOT.
+    const between = await verifyVisitor(badge.id, signature, BETWEEN_SLOTS);
+    assert.equal(between.result.status, 'NO_SLOT');
+    assert.deepEqual(between.result.visitorBadge, { id: badge.id, label: 'Visitor 21' });
+
+    // NOT_CHECKED_IN.
+    const none = await verifyVisitor(badge.id, signature, IN_SLOT);
+    assert.equal(none.result.status, 'NOT_CHECKED_IN');
+    assert.equal(none.log.entityLabel, 'Visitor 21');
+
+    // CHECKED_IN with the most recent check-in that is still in the room.
+    const left = await createCheckin(
+      {
+        ...signVisitorBadge(badge.id),
+        activityId: open.id,
+        checkOutTime: '2026-11-10T06:00:00.000Z',
+      },
+      admin.actor,
+      new Date(IN_SLOT)
+    );
+    const earlier = await scanVisitor(badge.id, '2026-11-10T05:40:00.000Z');
+    const latest = await scanVisitor(badge.id, '2026-11-10T05:50:00.000Z');
+    const checked = await verifyVisitor(badge.id, signature, '2026-11-10T06:15:00.000Z');
+    assert.equal(checked.result.status, 'CHECKED_IN');
+    assert.deepEqual(checked.result.checkIn, {
+      id: latest.id,
+      time: latest.checkInTime,
+      activity: 'Open lab',
+    });
+    assert.deepEqual(checked.result.slot, { day: 'tuesday', start: '08:00', end: '12:00' });
+    assert.ok(earlier.id < latest.id);
+
+    // When every check-in of the slot has left the room: NOT_CHECKED_IN.
+    await testDb
+      .update(checkins)
+      .set({ checkOutTime: new Date('2026-11-10T06:10:00.000Z') })
+      .where(eq(checkins.visitorBadgeId, badge.id));
+    const gone = await verifyVisitor(badge.id, signature, '2026-11-10T06:15:00.000Z');
+    assert.equal(gone.result.status, 'NOT_CHECKED_IN');
+    assert.ok(left.id);
+  } finally {
+    await clearCheckins();
+    await deleteVisitorBadge(badge.id, admin.actor);
+    await deleteVisitorBadge(inactive.id, admin.actor);
+  }
+});
+
+test('POST /api/checkins/verify accepts the visitor body', async () => {
+  const badge = await newBadge('Visitor 23');
+  try {
+    await withServer(async (api) => {
+      const response = await call(
+        `${api}/checkins/verify`,
+        volunteer.token,
+        'POST',
+        signVisitorBadge(badge.id)
+      );
+      assert.equal(response.status, 200);
+      assert.deepEqual(response.body.data.visitorBadge, { id: badge.id, label: 'Visitor 23' });
+      assert.equal(response.body.data.member, null);
+      const member = await call(`${api}/checkins/verify`, volunteer.token, 'POST', {
+        visitorBadgeId: 'x',
+        signature: 's',
+      });
+      assert.equal(member.status, 422);
+    });
+  } finally {
+    const [log] = await testDb
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.type, 'visitor_badge.verified'))
+      .orderBy(desc(auditLogs.id))
+      .limit(1);
+    assert.equal(log.entityLabel, 'Visitor 23');
+    await deleteVisitorBadge(badge.id, admin.actor);
+  }
 });

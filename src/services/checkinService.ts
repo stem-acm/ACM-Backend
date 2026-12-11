@@ -23,6 +23,8 @@ import type {
   InRoomQueryInput,
   MemberCheckinInput,
   VerifyBadgeInput,
+  VerifyMemberBadgeInput,
+  VerifyVisitorBadgeInput,
   VisitorCheckinInput,
 } from '@/schemas/checkinSchema';
 import { getTimezone } from '@/services/appSettingsService';
@@ -492,15 +494,87 @@ export function photoUrl(profileImage: string | null): string | null {
   return profileImage ? `/uploads/${profileImage}` : null;
 }
 
+/** A check-in found by a badge check: its id, its time and the name of its activity. */
+type VerifiedCheckin = { id: number; time: Date; activity: string };
+
+async function verifiedCheckin(found: { id: number; checkInTime: Date; activityId: number }) {
+  const [activity] = await db
+    .select({ name: activities.name })
+    .from(activities)
+    .where(eq(activities.id, found.activityId))
+    .limit(1);
+  return { id: found.id, time: found.checkInTime, activity: activity?.name ?? '' };
+}
+
 /**
- * Tells whether the member of a badge has a check-in in the current slot. It changes no
- * check-in. Each call writes one `member.badge_verified` audit row, in a transaction: when the
- * row cannot be written, the call fails and gives no result.
+ * The most recent check-in of a visitor badge on the day of `now` that is in `slot` and still
+ * in the room: no leaving time, or a leaving time after `now` (#56). A visitor badge can have
+ * several check-ins in one slot.
+ */
+async function findVisitorCheckinInRoom(
+  visitorBadgeId: number,
+  slot: CheckinSlot,
+  now: Date,
+  schedule: CheckinSchedule,
+  timeZone: string
+) {
+  const { start, end } = getZoneDayBounds(now, timeZone);
+  const rows = await db
+    .select()
+    .from(checkins)
+    .where(
+      and(
+        eq(checkins.visitorBadgeId, visitorBadgeId),
+        gte(checkins.checkInTime, start),
+        lte(checkins.checkInTime, end),
+        or(isNull(checkins.checkOutTime), gt(checkins.checkOutTime, now))
+      )
+    )
+    .orderBy(desc(checkins.checkInTime), desc(checkins.id));
+  return rows.find((checkin) => getCheckinSlot(checkin.checkInTime, schedule, timeZone) === slot);
+}
+
+/**
+ * Tells whether the member of a badge, or a visitor badge (#56), has a check-in in the current
+ * slot. It changes no check-in. Each call writes one audit row (`member.badge_verified` or
+ * `visitor_badge.verified`), in a transaction: when the row cannot be written, the call fails
+ * and gives no result.
  *
  * A wrong signature and an unknown member give the same `INVALID_BADGE` answer, so that the
- * answer does not tell which registration numbers exist.
+ * answer does not tell which registration numbers exist. For a visitor badge, an inactive
+ * badge also gives `INVALID_BADGE`.
  */
 export async function verifyBadge(input: VerifyBadgeInput, actor: Actor, now: Date = new Date()) {
+  // Read the schedule and the time zone once, as `createCheckin` does.
+  const [schedule, timeZone] = await Promise.all([getCheckinSchedule(), getTimezone()]);
+  const overview = getSlotOverview(now, schedule, timeZone);
+
+  const result =
+    'visitorBadgeId' in input
+      ? await verifyVisitorBadgeCheck(input, actor, now, overview, schedule, timeZone)
+      : await verifyMemberBadge(input, actor, now, overview, schedule, timeZone);
+
+  return {
+    ...result,
+    nextSlot: overview.nextSlot,
+    todaySlots: overview.todaySlots,
+    closedToday: overview.closedToday,
+    now: { day: overview.day, time: overview.time },
+    timezone: timeZone,
+    serverTime: now.toISOString(),
+  };
+}
+
+type SlotOverview = ReturnType<typeof getSlotOverview>;
+
+async function verifyMemberBadge(
+  input: VerifyMemberBadgeInput,
+  actor: Actor,
+  now: Date,
+  overview: SlotOverview,
+  schedule: CheckinSchedule,
+  timeZone: string
+) {
   const { registrationNumber, signature } = input;
   const [member] = verifyQRCode({ registrationNumber, signature })
     ? await db
@@ -510,12 +584,8 @@ export async function verifyBadge(input: VerifyBadgeInput, actor: Actor, now: Da
         .limit(1)
     : [];
 
-  // Read the schedule and the time zone once, as `createCheckin` does.
-  const [schedule, timeZone] = await Promise.all([getCheckinSchedule(), getTimezone()]);
-  const overview = getSlotOverview(now, schedule, timeZone);
-
   let status: VerifyStatus;
-  let checkIn: { id: number; time: Date; activity: string } | null = null;
+  let checkIn: VerifiedCheckin | null = null;
   if (!member) {
     status = 'INVALID_BADGE';
   } else if (!overview.slot) {
@@ -529,12 +599,7 @@ export async function verifyBadge(input: VerifyBadgeInput, actor: Actor, now: Da
       timeZone
     );
     if (found) {
-      const [activity] = await db
-        .select({ name: activities.name })
-        .from(activities)
-        .where(eq(activities.id, found.activityId))
-        .limit(1);
-      checkIn = { id: found.id, time: found.checkInTime, activity: activity?.name ?? '' };
+      checkIn = await verifiedCheckin(found);
       status = 'CHECKED_IN';
     } else {
       status = 'NOT_CHECKED_IN';
@@ -563,14 +628,68 @@ export async function verifyBadge(input: VerifyBadgeInput, actor: Actor, now: Da
           photoUrl: photoUrl(member.profileImage),
         }
       : null,
+    visitorBadge: null,
     slot: slot ? { day: slot.day, start: slot.start, end: slot.end } : null,
     checkIn,
-    nextSlot: overview.nextSlot,
-    todaySlots: overview.todaySlots,
-    closedToday: overview.closedToday,
-    now: { day: overview.day, time: overview.time },
-    timezone: timeZone,
-    serverTime: now.toISOString(),
+  };
+}
+
+/** The check of a visitor badge (#56). */
+async function verifyVisitorBadgeCheck(
+  input: VerifyVisitorBadgeInput,
+  actor: Actor,
+  now: Date,
+  overview: SlotOverview,
+  schedule: CheckinSchedule,
+  timeZone: string
+) {
+  const { visitorBadgeId, signature } = input;
+  const [badge] = verifyVisitorBadge({ visitorBadgeId, signature })
+    ? await db.select().from(visitorBadges).where(eq(visitorBadges.id, visitorBadgeId)).limit(1)
+    : [];
+  // A deactivated badge is refused at the scan: it is not a valid badge.
+  const valid = badge?.isActive ? badge : undefined;
+
+  let status: VerifyStatus;
+  let checkIn: VerifiedCheckin | null = null;
+  if (!valid) {
+    status = 'INVALID_BADGE';
+  } else if (!overview.slot) {
+    status = 'NO_SLOT';
+  } else {
+    const found = await findVisitorCheckinInRoom(
+      valid.id,
+      overview.slot.id,
+      now,
+      schedule,
+      timeZone
+    );
+    if (found) {
+      checkIn = await verifiedCheckin(found);
+      status = 'CHECKED_IN';
+    } else {
+      status = 'NOT_CHECKED_IN';
+    }
+  }
+
+  const slot = valid && overview.slot ? overview.slot : null;
+  // The signature is never stored.
+  await db.transaction(async (tx) => {
+    await writeLog(tx, actor, {
+      type: 'visitor_badge.verified',
+      entity: 'visitor_badges',
+      entityId: visitorBadgeId,
+      entityLabel: badge ? badge.label : `Unknown visitor badge #${visitorBadgeId}`,
+      changes: { status, slot: slot?.id ?? null, checkinId: checkIn?.id ?? null },
+    });
+  });
+
+  return {
+    status,
+    member: null,
+    visitorBadge: valid ? { id: valid.id, label: valid.label } : null,
+    slot: slot ? { day: slot.day, start: slot.start, end: slot.end } : null,
+    checkIn,
   };
 }
 

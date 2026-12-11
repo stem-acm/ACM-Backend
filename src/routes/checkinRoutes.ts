@@ -453,13 +453,16 @@ router.get(
  *           example: '12:00'
  * /api/checkins/verify:
  *   post:
- *     summary: Check the badge of a member
+ *     summary: Check the badge of a member or a visitor badge
  *     description: >
  *       Tells whether the member of a scanned badge has a check-in in the current slot. It
  *       never creates or changes a check-in. Each call writes one member.badge_verified audit
  *       log row; when the row cannot be written, the answer is 500. A wrong signature and an
- *       unknown member give the same INVALID_BADGE status. Requires the checkins.verify
- *       permission. Limited to 60 calls per minute for each user.
+ *       unknown member give the same INVALID_BADGE status. A body with visitorBadgeId is a
+ *       visitor badge: a wrong signature, an unknown badge or an inactive badge give
+ *       INVALID_BADGE; CHECKED_IN gives the most recent check-in of the badge in the current
+ *       slot that is still in the room; the audit row is visitor_badge.verified. Requires the
+ *       checkins.verify permission. Limited to 60 calls per minute for each user.
  *     tags: [Check-ins]
  *     security:
  *       - bearerAuth: []
@@ -468,19 +471,35 @@ router.get(
  *       content:
  *         application/json:
  *           schema:
- *             type: object
- *             required:
- *               - registrationNumber
- *               - signature
- *             properties:
- *               registrationNumber:
- *                 type: integer
- *                 minimum: 1
- *                 example: 123
- *               signature:
- *                 type: string
- *                 maxLength: 128
- *                 description: The HMAC signature of the QR code
+ *             oneOf:
+ *               - type: object
+ *                 title: Member badge
+ *                 required:
+ *                   - registrationNumber
+ *                   - signature
+ *                 properties:
+ *                   registrationNumber:
+ *                     type: integer
+ *                     minimum: 1
+ *                     example: 123
+ *                   signature:
+ *                     type: string
+ *                     maxLength: 128
+ *                     description: The HMAC signature of the QR code
+ *               - type: object
+ *                 title: Visitor badge
+ *                 required:
+ *                   - visitorBadgeId
+ *                   - signature
+ *                 properties:
+ *                   visitorBadgeId:
+ *                     type: integer
+ *                     minimum: 1
+ *                     example: 3
+ *                   signature:
+ *                     type: string
+ *                     maxLength: 128
+ *                     description: The HMAC signature of the QR code
  *     responses:
  *       200:
  *         description: The result of the check, for the four statuses
@@ -504,7 +523,7 @@ router.get(
  *                     member:
  *                       type: object
  *                       nullable: true
- *                       description: null for INVALID_BADGE
+ *                       description: null for INVALID_BADGE and for a visitor badge
  *                       properties:
  *                         registrationNumber:
  *                           type: integer
@@ -517,6 +536,16 @@ router.get(
  *                           type: string
  *                           nullable: true
  *                           example: /uploads/members/3f1c2a.jpg
+ *                     visitorBadge:
+ *                       type: object
+ *                       nullable: true
+ *                       description: The visitor badge; null for a member badge and for INVALID_BADGE
+ *                       properties:
+ *                         id:
+ *                           type: integer
+ *                         label:
+ *                           type: string
+ *                           example: Visitor 03
  *                     slot:
  *                       $ref: '#/components/schemas/BadgeCheckSlot'
  *                     checkIn:

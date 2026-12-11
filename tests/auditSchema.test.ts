@@ -23,9 +23,9 @@ function fields(query: Record<string, unknown>): string[] {
   return parsed.error.issues.map((issue) => issue.path.join('.'));
 }
 
-test('there are 32 log types, each one written once', () => {
-  assert.equal(LOG_TYPES.length, 32);
-  assert.equal(new Set(LOG_TYPES).size, 32);
+test('there are 33 log types, each one written once', () => {
+  assert.equal(LOG_TYPES.length, 33);
+  assert.equal(new Set(LOG_TYPES).size, 33);
 });
 
 test('each log type belongs to one of the 9 entities, and each entity has a log type', () => {

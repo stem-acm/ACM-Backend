@@ -77,11 +77,20 @@ export const checkinQuerySchema = z.object({
   order: z.enum(['asc', 'desc']).optional().default('desc'),
 });
 
-/** The body of `POST /api/checkins/verify`: the content of the QR code of a member badge. */
-export const verifyBadgeSchema = z.object({
+/** The body of `POST /api/checkins/verify` for a member badge: the content of its QR code. */
+export const verifyMemberBadgeSchema = z.object({
   registrationNumber: z.number().int().positive(),
   signature: z.string().min(1).max(128),
 });
+
+/** The body of `POST /api/checkins/verify` for a visitor badge: the content of its QR code. */
+export const verifyVisitorBadgeSchema = z.object({
+  visitorBadgeId: z.number().int().positive(),
+  signature: z.string().min(1).max(128),
+});
+
+/** The body of `POST /api/checkins/verify`: a member badge or a visitor badge (#56). */
+export const verifyBadgeSchema = byBadgeKind(verifyMemberBadgeSchema, verifyVisitorBadgeSchema);
 
 /**
  * The query of `GET /api/checkins/in-room`. Cursor pagination: `before` is the `nextBefore`
@@ -103,4 +112,6 @@ export type MemberCheckinInput = z.infer<typeof memberCheckinSchema>;
 export type VisitorCheckinInput = z.infer<typeof visitorCheckinSchema>;
 export type CheckinQueryInput = z.infer<typeof checkinQuerySchema>;
 export type VerifyBadgeInput = z.infer<typeof verifyBadgeSchema>;
+export type VerifyMemberBadgeInput = z.infer<typeof verifyMemberBadgeSchema>;
+export type VerifyVisitorBadgeInput = z.infer<typeof verifyVisitorBadgeSchema>;
 export type InRoomQueryInput = z.infer<typeof inRoomQuerySchema>;
