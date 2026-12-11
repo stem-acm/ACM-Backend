@@ -6,6 +6,7 @@ import type { LoginInput, RegisterInput, UpdateProfileInput } from '@/schemas/us
 import { getRolePolicy, type Role } from '@/services/accessService';
 import { type Actor, diffRows, snapshot, writeLog } from '@/services/auditService';
 import { photoUrl } from '@/services/checkinService';
+import { getQRCodeData } from '@/services/memberService';
 import { generateToken } from '@/utils/jwtUtils';
 import { isSessionCurrent, sessionResetAt } from '@/utils/sessionUtils';
 
@@ -299,4 +300,29 @@ export async function updateUserAccess(id: number, input: UserAccessInput, actor
       member: linkedMember(member),
     };
   });
+}
+
+/**
+ * The member card of an account (`GET /api/auth/card`): the member linked to the account and
+ * the content of the QR code of its printed card. `null` when the account has no linked member.
+ */
+export async function getOwnMemberCard(userId: number) {
+  const [row] = await db
+    .select({ member: members })
+    .from(users)
+    .innerJoin(members, eq(users.memberId, members.registrationNumber))
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!row) return null;
+  const { member } = row;
+  return {
+    member: {
+      registrationNumber: member.registrationNumber,
+      firstName: member.firstName,
+      lastName: member.lastName,
+      joinDate: member.joinDate,
+      photoUrl: photoUrl(member.profileImage),
+    },
+    qr: getQRCodeData(member.registrationNumber),
+  };
 }
