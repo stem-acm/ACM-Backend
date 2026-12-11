@@ -22,7 +22,7 @@ const { db } = await import('../src/db/drizzle');
 const schema = await import('../src/db/schema');
 const { DAYS, DEFAULT_CHECKIN_SCHEDULE } = await import('../src/schemas/checkinScheduleSchema');
 const { APP_SETTINGS_ID } = await import('../src/services/appSettingsService');
-const { createCheckin } = await import('../src/services/checkinService');
+const { createCheckin, OWN_BADGE } = await import('../src/services/checkinService');
 const { signQRCode } = await import('../src/utils/qrUtils');
 const { generateToken } = await import('../src/utils/jwtUtils');
 const { default: checkinRoutes } = await import('../src/routes/checkinRoutes');
@@ -58,6 +58,7 @@ const [member] = await testDb
   .insert(members)
   .values({ firstName: 'Miora', lastName: 'Rakoto' })
   .returning();
+const [other] = await testDb.insert(members).values({ firstName: 'Hery' }).returning();
 const [activity] = await testDb
   .insert(activities)
   .values({ name: 'English Club', startTime: '14:00', endTime: '16:00', createdBy: admin.id })
@@ -275,6 +276,99 @@ test('POST /api/checkins: source mobile logs the signed-in user, no source logs 
       assert.deepEqual(await logsSince(from), []);
     });
   } finally {
+    await resetSchedule();
+    await clearCheckins();
+  }
+});
+
+// --- #111: own badge refused --------------------------------------------------------------
+
+/** The body of a check-in of the member `registrationNumber`. */
+function badgeOf(registrationNumber: number, extra: Record<string, unknown> = {}) {
+  return body({
+    registrationNumber,
+    signature: signQRCode(registrationNumber).signature,
+    ...extra,
+  });
+}
+
+async function setLink(userId: number, memberId: number | null) {
+  await testDb.update(users).set({ memberId }).where(eq(users.id, userId));
+}
+
+test('createCheckin refuses the member linked to the actor, for every source', async () => {
+  await clearCheckins();
+  const linked = { ...volunteer.actor, memberId: member.registrationNumber };
+  const from = await lastLogId();
+  for (const extra of [{}, { source: 'mobile' }]) {
+    await assert.rejects(createCheckin(body(extra), linked, TUESDAY_0900), { message: OWN_BADGE });
+  }
+  assert.deepEqual(await allCheckins(), []);
+  assert.deepEqual(await logsSince(from), []);
+
+  // A forged badge with the number of the linked member keeps its present error.
+  await assert.rejects(createCheckin(body({ signature: 'abc' }), linked, TUESDAY_0900), {
+    message: 'Invalid QR code signature',
+  });
+
+  // The badge of another member is accepted.
+  const created = await createCheckin(badgeOf(other.registrationNumber), linked, TUESDAY_0900);
+  assert.equal(created.registrationNumber, other.registrationNumber);
+  // An actor with no linked member is not concerned.
+  for (const actor of [volunteer.actor, { ...volunteer.actor, memberId: null }]) {
+    await clearCheckins();
+    const row = await createCheckin(body(), actor, TUESDAY_0900);
+    assert.equal(row.registrationNumber, member.registrationNumber);
+  }
+  await clearCheckins();
+});
+
+test('POST /api/checkins: own badge 403 OWN_BADGE, other badge and account with no link 201', async () => {
+  await clearCheckins();
+  await openAllDay();
+  await setLink(volunteer.id, member.registrationNumber);
+  try {
+    await withServer(async (api) => {
+      const url = `${api}/checkins`;
+      const from = await lastLogId();
+      for (const extra of [{}, { source: 'mobile' }]) {
+        const own = await call(url, volunteer.token, 'POST', body(extra));
+        assert.equal(own.status, 403);
+        assert.deepEqual(own.body, {
+          success: false,
+          message: 'You cannot check in your own badge',
+          code: 'OWN_BADGE',
+          data: null,
+        });
+      }
+      assert.deepEqual(await allCheckins(), []);
+      assert.deepEqual(await logsSince(from), []);
+
+      // A forged badge still gives its present error.
+      const forged = await call(url, volunteer.token, 'POST', body({ signature: 'abc' }));
+      assert.equal(forged.status, 400);
+      assert.equal(forged.body.message, 'Invalid QR code signature');
+      assert.equal('code' in forged.body, false);
+
+      // The badge of another member is accepted.
+      const next = await call(
+        url,
+        volunteer.token,
+        'POST',
+        badgeOf(other.registrationNumber, { source: 'mobile' })
+      );
+      assert.equal(next.status, 201);
+      assert.equal(next.body.data.registrationNumber, other.registrationNumber);
+
+      // Accounts with no linked member check in the same member: the kiosk and an admin.
+      const atKiosk = await call(url, kiosk.token, 'POST', body());
+      assert.equal(atKiosk.status, 201);
+      await clearCheckins();
+      const byAdmin = await call(url, admin.token, 'POST', body({ source: 'mobile' }));
+      assert.equal(byAdmin.status, 201);
+    });
+  } finally {
+    await setLink(volunteer.id, null);
     await resetSchedule();
     await clearCheckins();
   }

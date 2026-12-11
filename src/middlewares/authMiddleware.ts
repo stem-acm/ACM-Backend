@@ -14,6 +14,8 @@ export interface AuthRequest extends Request {
     username: string;
     email: string;
     role: Role;
+    /** The registration number of the member linked to the account (#109), or `null`. */
+    memberId: number | null;
   };
   /** Role policy loaded by authMiddleware, reused by the permission middlewares. */
   policy?: RolePolicy;
@@ -71,6 +73,7 @@ export async function authMiddleware(
       username: user.username,
       email: user.email,
       role: user.role as Role,
+      memberId: user.memberId,
     };
     req.policy = policy;
     req.tokenIssuedAt = decoded.iat;
