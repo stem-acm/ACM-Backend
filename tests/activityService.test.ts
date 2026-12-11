@@ -173,6 +173,70 @@ test('PUT /api/activities/:id toggles isActive and emits activity-updated (#92)'
   }
 });
 
+// --- Accepts visitors (#56) --------------------------------------------------------------
+
+test('acceptsVisitors is false for the existing activities and by default (#56)', async () => {
+  assert.deepEqual(
+    (await list({})).data.map((a) => a.acceptsVisitors),
+    [false, false, false]
+  );
+  const [fresh] = await testDb
+    .insert(activities)
+    .values({ name: 'Fresh', startTime: '08:00', endTime: '09:00', createdBy: user.id })
+    .returning();
+  try {
+    assert.equal(fresh.acceptsVisitors, false);
+  } finally {
+    await testDb.delete(activities).where(eq(activities.id, fresh.id));
+  }
+});
+
+test('PUT saves acceptsVisitors, logs it and emits activity-updated (#56)', async () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/activities', activityRoutes);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const events: { id: number; acceptsVisitors: boolean }[] = [];
+  const onUpdated = (activity: unknown) => events.push(activity as (typeof events)[number]);
+  eventEmitter.activityEmitter.onActivityUpdated(onUpdated);
+  const token = generateToken({ id: user.id, username: user.username, email: user.email });
+  const put = (acceptsVisitors: unknown) =>
+    fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/activities/${quiet.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ acceptsVisitors }),
+    });
+  try {
+    const on = await put(true);
+    assert.equal(on.status, 200);
+    assert.equal((await on.json()).data.acceptsVisitors, true);
+    const [saved] = await testDb.select().from(activities).where(eq(activities.id, quiet.id));
+    assert.equal(saved.acceptsVisitors, true);
+    const [log] = await testDb
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.type, 'activity.updated'), eq(auditLogs.entityId, quiet.id)))
+      .orderBy(desc(auditLogs.id))
+      .limit(1);
+    assert.deepEqual(log.changes, { acceptsVisitors: { before: false, after: true } });
+    assert.equal((await put('yes')).status, 422);
+    const off = await put(false);
+    assert.equal((await off.json()).data.acceptsVisitors, false);
+    assert.deepEqual(
+      events.map((e) => [e.id, e.acceptsVisitors]),
+      [
+        [quiet.id, true],
+        [quiet.id, false],
+      ]
+    );
+  } finally {
+    eventEmitter.activityEmitter.removeActivityUpdatedListener(onUpdated);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 // --- Filters of the admin list -----------------------------------------------------------
 
 test('isPeriodic, dayOfWeek and period filter the list and its total', async () => {

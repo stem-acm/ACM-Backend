@@ -174,6 +174,12 @@ const swaggerOptions: Options = {
               description:
                 'An inactive activity keeps its check-ins but takes no new check-in. true by default.',
             },
+            acceptsVisitors: {
+              type: 'boolean',
+              example: false,
+              description:
+                'A visitor badge can check in only on an activity that accepts visitors. false by default.',
+            },
             createdBy: {
               type: 'integer',
               example: 1,
@@ -197,9 +203,17 @@ const swaggerOptions: Options = {
               type: 'integer',
               example: 1,
             },
-            memberId: {
+            registrationNumber: {
               type: 'integer',
+              nullable: true,
               example: 1,
+              description: 'The member of the check-in; null for the check-in of a visitor badge.',
+            },
+            visitorBadgeId: {
+              type: 'integer',
+              nullable: true,
+              example: null,
+              description: 'The visitor badge of the check-in; null for the check-in of a member.',
             },
             activityId: {
               type: 'integer',
@@ -233,10 +247,53 @@ const swaggerOptions: Options = {
               example: '2024-01-01T00:00:00.000Z',
             },
             Member: {
-              $ref: '#/components/schemas/Member',
+              allOf: [{ $ref: '#/components/schemas/Member' }],
+              nullable: true,
+              description: 'null for the check-in of a visitor badge.',
+            },
+            VisitorBadge: {
+              type: 'object',
+              nullable: true,
+              description: 'The visitor badge of the check-in; null for the check-in of a member.',
+              properties: {
+                id: { type: 'integer', example: 3 },
+                label: { type: 'string', example: 'Visitor 03' },
+              },
             },
             Activity: {
               $ref: '#/components/schemas/Activity',
+            },
+          },
+        },
+        VisitorBadge: {
+          type: 'object',
+          properties: {
+            id: {
+              type: 'integer',
+              example: 3,
+              description:
+                'The number printed on the badge. The id of a deleted badge is not given again.',
+            },
+            label: { type: 'string', maxLength: 60, example: 'Visitor 03' },
+            isActive: {
+              type: 'boolean',
+              example: true,
+              description: 'A deactivated badge is refused at the scan and keeps its check-ins.',
+            },
+            createdBy: { type: 'integer', example: 1 },
+            createdAt: { type: 'string', format: 'date-time' },
+            updatedAt: { type: 'string', format: 'date-time' },
+            lastCheckinAt: {
+              type: 'string',
+              format: 'date-time',
+              nullable: true,
+              description: 'The check-in time of the last check-in of the badge (list only).',
+            },
+            checkinCount: {
+              type: 'integer',
+              example: 0,
+              description:
+                'The number of check-ins of the badge (list only). Only a badge with 0 can be deleted.',
             },
           },
         },

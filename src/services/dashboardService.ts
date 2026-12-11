@@ -5,6 +5,7 @@ import type { OverdueLoans, TodayActivity, TodayActivityStatus } from '@/schemas
 import { todayCondition } from '@/services/activityService';
 import { getTimezone } from '@/services/appSettingsService';
 import { bookLoanStatusCondition } from '@/services/bookLoanService';
+import { withCheckinDetails } from '@/services/checkinService';
 import { tabCondition } from '@/services/memberService';
 import { getZoneDayAndDate, getZoneDayAndTime, getZoneDayOffset } from '@/utils/checkinUtils';
 
@@ -139,6 +140,7 @@ export async function getDashboardStats(date?: string, now: Date = new Date()) {
     .select({
       id: checkins.id,
       registrationNumber: checkins.registrationNumber,
+      visitorBadgeId: checkins.visitorBadgeId,
       activityId: checkins.activityId,
       checkInTime: checkins.checkInTime,
       checkOutTime: checkins.checkOutTime,
@@ -149,28 +151,8 @@ export async function getDashboardStats(date?: string, now: Date = new Date()) {
     .from(checkins)
     .where(and(gte(checkins.checkInTime, listDay.start), lte(checkins.checkInTime, listDay.end)));
 
-  // Get member and activity details for each check-in
-  const checkinsWithDetails = await Promise.all(
-    checkinsList.map(async (checkin) => {
-      const [member] = await db
-        .select()
-        .from(members)
-        .where(eq(members.registrationNumber, checkin.registrationNumber))
-        .limit(1);
-
-      const [activity] = await db
-        .select()
-        .from(activities)
-        .where(eq(activities.id, checkin.activityId))
-        .limit(1);
-
-      return {
-        ...checkin,
-        Member: member || null,
-        Activity: activity || null,
-      };
-    })
-  );
+  // Get the member or the visitor badge, and the activity, of each check-in (#56)
+  const checkinsWithDetails = await withCheckinDetails(checkinsList);
 
   // Get total counts
   const [membersCount] = await db.select({ count: sql<number>`count(*)` }).from(members);

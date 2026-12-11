@@ -81,6 +81,21 @@ export function memberLabel(member: { firstName: string; lastName: string | null
   return [member.lastName?.trim().toUpperCase(), member.firstName.trim()].filter(Boolean).join(' ');
 }
 
+/**
+ * The person part of the audit label of a check-in: the member ("LASTNAME Firstname"), or the
+ * label of the visitor badge (#56).
+ */
+export function checkinPersonLabel(row: {
+  firstName: string | null;
+  lastName: string | null;
+  badgeLabel: string | null;
+}): string {
+  if (row.firstName !== null) {
+    return memberLabel({ firstName: row.firstName, lastName: row.lastName });
+  }
+  return row.badgeLabel ?? '';
+}
+
 /** Adds one log row inside the transaction of the change. */
 export async function writeLog(tx: Transaction, actor: Actor, entry: LogEntry): Promise<void> {
   await tx.insert(auditLogs).values({

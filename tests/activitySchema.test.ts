@@ -76,6 +76,20 @@ test('update leaves isActive out unless it is given, and takes only a boolean (#
   assert.equal(updateActivitySchema.safeParse({ isActive: 'false' }).success, false);
 });
 
+test('create makes an activity refuse visitors unless acceptsVisitors is true (#56)', () => {
+  assert.equal(createActivitySchema.parse(validActivity).acceptsVisitors, false);
+  assert.equal(
+    createActivitySchema.parse({ ...validActivity, acceptsVisitors: true }).acceptsVisitors,
+    true
+  );
+});
+
+test('update leaves acceptsVisitors out unless it is given, and takes only a boolean (#56)', () => {
+  assert.equal('acceptsVisitors' in updateActivitySchema.parse({ name: 'Workshop' }), false);
+  assert.equal(updateActivitySchema.parse({ acceptsVisitors: true }).acceptsVisitors, true);
+  assert.equal(updateActivitySchema.safeParse({ acceptsVisitors: 'true' }).success, false);
+});
+
 test('the list query reads the filters and rejects unknown values', () => {
   const query = activityQuerySchema.parse({
     isPeriodic: 'false',

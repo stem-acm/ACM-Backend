@@ -17,6 +17,8 @@ export const createActivitySchema = z.object({
   endDate: z.string().date().nullable(),
   /** An inactive activity keeps its check-ins but takes no new check-in (#92). */
   isActive: z.boolean().default(true),
+  /** A visitor badge is accepted only on an activity that accepts visitors (#56). */
+  acceptsVisitors: z.boolean().default(false),
 });
 
 export const updateActivitySchema = createActivitySchema.partial();

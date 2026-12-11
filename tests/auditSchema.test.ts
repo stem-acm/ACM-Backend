@@ -14,6 +14,7 @@ const TYPE_ENTITY: Record<string, string> = {
   checkin_schedule: 'app_settings',
   timezone: 'app_settings',
   card_print: 'members',
+  visitor_badge: 'visitor_badges',
 };
 
 function fields(query: Record<string, unknown>): string[] {
@@ -22,13 +23,13 @@ function fields(query: Record<string, unknown>): string[] {
   return parsed.error.issues.map((issue) => issue.path.join('.'));
 }
 
-test('there are 29 log types, each one written once', () => {
-  assert.equal(LOG_TYPES.length, 29);
-  assert.equal(new Set(LOG_TYPES).size, 29);
+test('there are 32 log types, each one written once', () => {
+  assert.equal(LOG_TYPES.length, 32);
+  assert.equal(new Set(LOG_TYPES).size, 32);
 });
 
-test('each log type belongs to one of the 8 entities, and each entity has a log type', () => {
-  assert.equal(LOG_ENTITIES.length, 8);
+test('each log type belongs to one of the 9 entities, and each entity has a log type', () => {
+  assert.equal(LOG_ENTITIES.length, 9);
   const used = new Set<string>();
   for (const type of LOG_TYPES) {
     const entity = TYPE_ENTITY[type.split('.')[0]];

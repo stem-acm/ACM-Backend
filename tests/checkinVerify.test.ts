@@ -711,13 +711,16 @@ test('in-room: the reduced row has the member and activity fields the app shows'
   assert.deepEqual(Object.keys(reduced).sort(), [
     'Activity',
     'Member',
+    'VisitorBadge',
     'activityId',
     'checkInTime',
     'checkOutTime',
     'id',
     'registrationNumber',
     'visitReason',
+    'visitorBadgeId',
   ]);
+  assert.equal(reduced.VisitorBadge, null);
   assert.deepEqual(reduced.Member, {
     registrationNumber: member.registrationNumber,
     firstName: 'Miora',
@@ -874,6 +877,7 @@ test('SSE: a volunteer receives the reduced check-in, with the header or ?auth='
         assert.deepEqual(event.data, {
           id: 991,
           registrationNumber: member.registrationNumber,
+          visitorBadgeId: null,
           activityId: activity.id,
           checkInTime: '2026-11-10T05:30:00.000Z',
           checkOutTime: null,
@@ -884,6 +888,7 @@ test('SSE: a volunteer receives the reduced check-in, with the header or ?auth='
             lastName: 'Rakoto',
             profileImage: 'members/3f1c2a.jpg',
           },
+          VisitorBadge: null,
           Activity: { id: activity.id, name: 'English Club' },
         });
       } finally {

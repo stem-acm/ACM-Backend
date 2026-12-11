@@ -1,13 +1,19 @@
 import { and, asc, desc, eq, getTableColumns, ilike, isNull, or, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
-import { activities, checkins, members } from '@/db/schema';
+import { activities, checkins, members, visitorBadges } from '@/db/schema';
 import type {
   ActivityQueryInput,
   CreateActivityInput,
   UpdateActivityInput,
 } from '@/schemas/activitySchema';
 import { getTimezone } from '@/services/appSettingsService';
-import { type Actor, diffRows, memberLabel, snapshot, writeLog } from '@/services/auditService';
+import {
+  type Actor,
+  checkinPersonLabel,
+  diffRows,
+  snapshot,
+  writeLog,
+} from '@/services/auditService';
 import { getZoneDayAndDate } from '@/utils/checkinUtils';
 
 export async function createActivity(input: CreateActivityInput, actor: Actor) {
@@ -243,12 +249,19 @@ export async function deleteActivity(id: number, actor: Actor) {
     };
 
     // Resolve the labels of the linked check-ins before they are deleted.
+    // A check-in has a member or a visitor badge (#56).
     const checkinMembers = await tx
-      .select({ id: checkins.id, firstName: members.firstName, lastName: members.lastName })
+      .select({
+        id: checkins.id,
+        firstName: members.firstName,
+        lastName: members.lastName,
+        badgeLabel: visitorBadges.label,
+      })
       .from(checkins)
-      .innerJoin(members, eq(checkins.registrationNumber, members.registrationNumber))
+      .leftJoin(members, eq(checkins.registrationNumber, members.registrationNumber))
+      .leftJoin(visitorBadges, eq(checkins.visitorBadgeId, visitorBadges.id))
       .where(eq(checkins.activityId, id));
-    const memberNames = new Map(checkinMembers.map((row) => [row.id, memberLabel(row)]));
+    const memberNames = new Map(checkinMembers.map((row) => [row.id, checkinPersonLabel(row)]));
 
     // Delete associated check-ins
     const deletedCheckins = await tx
