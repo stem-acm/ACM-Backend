@@ -111,6 +111,8 @@ export const activities = pgTable('activities', {
   endDate: date('end_date'),
   /** An inactive activity keeps its check-ins but takes no new check-in (#92). */
   isActive: boolean('is_active').notNull().default(true),
+  /** A visitor badge is accepted only on an activity that accepts visitors (#56). */
+  acceptsVisitors: boolean('accepts_visitors').notNull().default(false),
   createdBy: integer('created_by')
     .notNull()
     .references(() => users.id),
@@ -118,14 +120,28 @@ export const activities = pgTable('activities', {
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
 
-// Checkins table
+/**
+ * Visitor badges (#56): a visitor is not a member and has no row in `members`. A badge names no
+ * person; its id is the number printed on it. A deactivated badge keeps its check-ins.
+ */
+export const visitorBadges = pgTable('visitor_badges', {
+  id: serial('id').primaryKey(),
+  label: varchar('label', { length: 60 }).notNull().unique(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdBy: integer('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+// Checkins table: the check-in of a member (registration number) or of a visitor badge (#56).
 export const checkins = pgTable(
   'checkins',
   {
     id: serial('id').primaryKey(),
-    registrationNumber: integer('registration_number')
-      .notNull()
-      .references(() => members.registrationNumber),
+    registrationNumber: integer('registration_number').references(() => members.registrationNumber),
+    visitorBadgeId: integer('visitor_badge_id').references(() => visitorBadges.id),
     activityId: integer('activity_id')
       .notNull()
       .references(() => activities.id),
@@ -139,6 +155,15 @@ export const checkins = pgTable(
     index('checkins_registration_number_check_in_time_idx').on(
       table.registrationNumber,
       table.checkInTime
+    ),
+    index('checkins_visitor_badge_id_check_in_time_idx').on(
+      table.visitorBadgeId,
+      table.checkInTime
+    ),
+    // Exactly one of the member and the visitor badge (#56).
+    check(
+      'checkins_member_or_visitor_badge',
+      sql`(${table.registrationNumber} is null) <> (${table.visitorBadgeId} is null)`
     ),
   ]
 );
@@ -205,6 +230,9 @@ export type NewMember = typeof members.$inferInsert;
 
 export type Activity = typeof activities.$inferSelect;
 export type NewActivity = typeof activities.$inferInsert;
+
+export type VisitorBadge = typeof visitorBadges.$inferSelect;
+export type NewVisitorBadge = typeof visitorBadges.$inferInsert;
 
 export type Checkin = typeof checkins.$inferSelect;
 export type NewCheckin = typeof checkins.$inferInsert;

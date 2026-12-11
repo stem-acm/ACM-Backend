@@ -6,15 +6,28 @@ import { getTimezone } from '@/services/appSettingsService';
 import { getCheckinSchedule } from '@/services/checkinScheduleService';
 import {
   ACTIVITY_INACTIVE,
+  ACTIVITY_REFUSES_VISITORS,
   createCheckin,
   deleteCheckin,
   getCheckins,
   getCheckinsByRegistrationNumber,
   getInRoomCheckins,
   OWN_BADGE,
+  VISITOR_BADGE_INACTIVE,
+  VISITOR_BADGE_NOT_FOUND,
   verifyBadge,
 } from '@/services/checkinService';
 import eventEmitter from '@/utils/eventEmitter';
+
+/** The status of each known error of a check-in; any other error is a 400. */
+const CREATE_ERROR_STATUS: Record<string, number> = {
+  'Member not found': 404,
+  'Activity not found': 404,
+  [VISITOR_BADGE_NOT_FOUND]: 404,
+  [ACTIVITY_INACTIVE]: 409,
+  [VISITOR_BADGE_INACTIVE]: 409,
+  [ACTIVITY_REFUSES_VISITORS]: 409,
+};
 
 export async function create(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -39,12 +52,7 @@ export async function create(req: AuthRequest, res: Response): Promise<void> {
       res.status(403).json({ success: false, message, code: 'OWN_BADGE', data: null });
       return;
     }
-    const statusCode =
-      message === 'Member not found' || message === 'Activity not found'
-        ? 404
-        : message === ACTIVITY_INACTIVE
-          ? 409
-          : 400;
+    const statusCode = CREATE_ERROR_STATUS[message] ?? 400;
     res.status(statusCode).json({
       success: false,
       message,

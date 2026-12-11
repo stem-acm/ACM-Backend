@@ -1,6 +1,6 @@
 import { and, asc, count, eq, gt, gte, isNull, lte, or, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
-import { activities, bookLoans, checkins, members } from '@/db/schema';
+import { activities, bookLoans, checkins, members, visitorBadges } from '@/db/schema';
 import type { OverdueLoans, TodayActivity, TodayActivityStatus } from '@/schemas/dashboardSchema';
 import { todayCondition } from '@/services/activityService';
 import { getTimezone } from '@/services/appSettingsService';
@@ -139,6 +139,7 @@ export async function getDashboardStats(date?: string, now: Date = new Date()) {
     .select({
       id: checkins.id,
       registrationNumber: checkins.registrationNumber,
+      visitorBadgeId: checkins.visitorBadgeId,
       activityId: checkins.activityId,
       checkInTime: checkins.checkInTime,
       checkOutTime: checkins.checkOutTime,
@@ -149,14 +150,26 @@ export async function getDashboardStats(date?: string, now: Date = new Date()) {
     .from(checkins)
     .where(and(gte(checkins.checkInTime, listDay.start), lte(checkins.checkInTime, listDay.end)));
 
-  // Get member and activity details for each check-in
+  // Get member (or visitor badge, #56) and activity details for each check-in
   const checkinsWithDetails = await Promise.all(
     checkinsList.map(async (checkin) => {
-      const [member] = await db
-        .select()
-        .from(members)
-        .where(eq(members.registrationNumber, checkin.registrationNumber))
-        .limit(1);
+      const [member] =
+        checkin.registrationNumber === null
+          ? []
+          : await db
+              .select()
+              .from(members)
+              .where(eq(members.registrationNumber, checkin.registrationNumber))
+              .limit(1);
+
+      const [visitorBadge] =
+        checkin.visitorBadgeId === null
+          ? []
+          : await db
+              .select({ id: visitorBadges.id, label: visitorBadges.label })
+              .from(visitorBadges)
+              .where(eq(visitorBadges.id, checkin.visitorBadgeId))
+              .limit(1);
 
       const [activity] = await db
         .select()
@@ -167,6 +180,7 @@ export async function getDashboardStats(date?: string, now: Date = new Date()) {
       return {
         ...checkin,
         Member: member || null,
+        VisitorBadge: visitorBadge || null,
         Activity: activity || null,
       };
     })

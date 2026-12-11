@@ -35,6 +35,7 @@ export const FEATURES = [
   'checkins.verify',
   'profile.edit',
   'settings.manage',
+  'visitors.badges',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 export type Permissions = Record<Feature, boolean>;

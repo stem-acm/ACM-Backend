@@ -403,7 +403,7 @@ router.put('/timezone', async (req: AuthRequest, res, next) => {
  *       - { in: query, name: offset, schema: { type: integer, default: 0 } }
  *       - { in: query, name: limit, schema: { type: integer, default: 25, maximum: 100 } }
  *       - { in: query, name: type, schema: { type: string, example: member.updated }, description: One log type }
- *       - { in: query, name: entity, schema: { type: string, enum: [users, role_policies, members, activities, checkins, volunteers, book_loans, app_settings] } }
+ *       - { in: query, name: entity, schema: { type: string, enum: [users, role_policies, members, activities, checkins, volunteers, book_loans, app_settings, visitor_badges] } }
  *       - { in: query, name: actorId, schema: { type: integer }, description: Id of the user that made the change }
  *       - { in: query, name: from, schema: { type: string, example: '2026-11-01' }, description: 'Start of the period: a day (YYYY-MM-DD) or an ISO 8601 date-time' }
  *       - { in: query, name: to, schema: { type: string, example: '2026-11-13' }, description: 'End of the period, included: a day (YYYY-MM-DD) or an ISO 8601 date-time' }

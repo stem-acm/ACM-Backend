@@ -23,44 +23,74 @@ const router: Router = Router();
  *   post:
  *     summary: Create a new check-in
  *     description: >
- *       Create a new check-in record for a member and activity. The check-in time is the
- *       server clock: it must be inside a slot of the check-in schedule. The checkOutTime must
- *       be after it. The mobile app sends source "mobile": the check-in then writes one
- *       checkin.created audit log row (actor: the signed-in user; parent: the member; changes:
- *       the activity, the check-in time and the leaving time), in the transaction of the
- *       check-in. Without source (the kiosk) no audit log is written. An account with a linked
- *       member cannot check in that member, whatever the source: the answer is 403 with the
- *       code OWN_BADGE and nothing is created. An account with no linked member (the kiosk
- *       account) is not concerned.
+ *       Create a new check-in record for a member badge or a visitor badge and an activity.
+ *       The check-in time is the server clock: it must be inside a slot of the check-in
+ *       schedule. The checkOutTime must be after it. A body with visitorBadgeId is the body of
+ *       a visitor badge: the badge must be active and the activity must accept visitors; the
+ *       rule "one scan per slot" does not apply to it, each scan creates a check-in. The answer
+ *       and the SSE new-checkin event carry Member (null for a visitor) and VisitorBadge (null
+ *       for a member). For a member badge, the mobile app sends source "mobile": the check-in
+ *       then writes one checkin.created audit log row (actor: the signed-in user; parent: the
+ *       member; changes: the activity, the check-in time and the leaving time), in the
+ *       transaction of the check-in. Without source (the kiosk) no audit log is written. An
+ *       account with a linked member cannot check in that member, whatever the source: the
+ *       answer is 403 with the code OWN_BADGE and nothing is created. An account with no linked
+ *       member (the kiosk account) is not concerned.
  *     tags: [Check-ins]
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
- *             type: object
- *             required:
- *               - registrationNumber
- *               - activityId
- *             properties:
- *               registrationNumber:
- *                 type: string
- *                 example: MEM-001
- *               activityId:
- *                 type: integer
- *                 example: 1
- *               checkOutTime:
- *                 type: string
- *                 format: date-time
- *                 example: '2024-01-01T12:00:00Z'
- *               visitReason:
- *                 type: string
- *                 maxLength: 500
- *                 example: Attending workshop
- *               source:
- *                 type: string
- *                 enum: [mobile]
- *                 description: Sent by the mobile app only; the check-in then writes an audit log
+ *             oneOf:
+ *               - type: object
+ *                 title: Member badge
+ *                 required:
+ *                   - registrationNumber
+ *                   - signature
+ *                   - activityId
+ *                 properties:
+ *                   registrationNumber:
+ *                     type: integer
+ *                     example: 123
+ *                   signature:
+ *                     type: string
+ *                     description: The HMAC signature of the QR code of the member badge
+ *                   activityId:
+ *                     type: integer
+ *                     example: 1
+ *                   checkOutTime:
+ *                     type: string
+ *                     format: date-time
+ *                     example: '2024-01-01T12:00:00Z'
+ *                   visitReason:
+ *                     type: string
+ *                     maxLength: 500
+ *                     example: Attending workshop
+ *                   source:
+ *                     type: string
+ *                     enum: [mobile]
+ *                     description: Sent by the mobile app only; the check-in then writes an audit log
+ *               - type: object
+ *                 title: Visitor badge
+ *                 required:
+ *                   - visitorBadgeId
+ *                   - signature
+ *                   - activityId
+ *                 properties:
+ *                   visitorBadgeId:
+ *                     type: integer
+ *                     example: 3
+ *                   signature:
+ *                     type: string
+ *                     description: The HMAC signature of the QR code of the visitor badge
+ *                   activityId:
+ *                     type: integer
+ *                     example: 1
+ *                   checkOutTime:
+ *                     type: string
+ *                     format: date-time
+ *                     example: '2024-01-01T12:00:00Z'
  *     responses:
  *       201:
  *         description: Check-in created successfully
@@ -78,7 +108,9 @@ const router: Router = Router();
  *                 data:
  *                   $ref: '#/components/schemas/Checkin'
  *       400:
- *         description: Invalid input, check-in outside the schedule, or already scanned for this slot
+ *         description: >
+ *           Invalid QR code signature, check-in outside the schedule, leaving time before the
+ *           check-in time, or a member badge already scanned for this slot
  *       403:
  *         description: >
  *           Access denied, or the badge is the badge of the member linked to the signed-in
@@ -102,9 +134,14 @@ const router: Router = Router();
  *                   nullable: true
  *                   example: null
  *       404:
- *         description: Member or activity not found
+ *         description: Member, visitor badge (Visitor badge not found) or activity not found
  *       409:
- *         description: The activity is inactive (This activity is inactive)
+ *         description: >
+ *           The activity is inactive (This activity is inactive), the visitor badge is inactive
+ *           (This visitor badge is inactive), or the activity does not accept visitors (This
+ *           activity does not accept visitors)
+ *       422:
+ *         description: Invalid body
  */
 router.post(
   '/',
@@ -152,6 +189,12 @@ router.post(
  *           format: date
  *           pattern: '^\d{4}-\d{2}-\d{2}$'
  *         description: Filter by date (YYYY-MM-DD)
+ *       - in: query
+ *         name: kind
+ *         schema:
+ *           type: string
+ *           enum: [member, visitor]
+ *         description: Only the check-ins of members, or only those of visitor badges
  *       - in: query
  *         name: sortBy
  *         schema:
@@ -252,7 +295,8 @@ router.get(
  *     summary: Get the members in the room
  *     description: >
  *       The check-ins of today, in the time zone of the app, that are still in the room: without
- *       a check-out time or with a check-out time in the future. Newest first. Requires the
+ *       a check-out time or with a check-out time in the future, of members and of visitor
+ *       badges. Newest first. Requires the
  *       checkins.verify permission. Users with checkins.view get the full member and activity
  *       rows; the others get only registrationNumber, firstName, lastName and profileImage of
  *       the member, and id and name of the activity.
@@ -302,6 +346,10 @@ router.get(
  *                             type: integer
  *                           registrationNumber:
  *                             type: integer
+ *                             nullable: true
+ *                           visitorBadgeId:
+ *                             type: integer
+ *                             nullable: true
  *                           activityId:
  *                             type: integer
  *                           checkInTime:
@@ -316,6 +364,8 @@ router.get(
  *                             nullable: true
  *                           Member:
  *                             type: object
+ *                             nullable: true
+ *                             description: null for the check-in of a visitor badge
  *                             properties:
  *                               registrationNumber:
  *                                 type: integer
@@ -328,6 +378,16 @@ router.get(
  *                                 type: string
  *                                 nullable: true
  *                                 example: members/3f1c2a.jpg
+ *                           VisitorBadge:
+ *                             type: object
+ *                             nullable: true
+ *                             description: null for the check-in of a member
+ *                             properties:
+ *                               id:
+ *                                 type: integer
+ *                               label:
+ *                                 type: string
+ *                                 example: Visitor 03
  *                           Activity:
  *                             type: object
  *                             properties:
@@ -393,13 +453,16 @@ router.get(
  *           example: '12:00'
  * /api/checkins/verify:
  *   post:
- *     summary: Check the badge of a member
+ *     summary: Check the badge of a member or a visitor badge
  *     description: >
  *       Tells whether the member of a scanned badge has a check-in in the current slot. It
  *       never creates or changes a check-in. Each call writes one member.badge_verified audit
  *       log row; when the row cannot be written, the answer is 500. A wrong signature and an
- *       unknown member give the same INVALID_BADGE status. Requires the checkins.verify
- *       permission. Limited to 60 calls per minute for each user.
+ *       unknown member give the same INVALID_BADGE status. A body with visitorBadgeId is a
+ *       visitor badge: a wrong signature, an unknown badge or an inactive badge give
+ *       INVALID_BADGE; CHECKED_IN gives the most recent check-in of the badge in the current
+ *       slot that is still in the room; the audit row is visitor_badge.verified. Requires the
+ *       checkins.verify permission. Limited to 60 calls per minute for each user.
  *     tags: [Check-ins]
  *     security:
  *       - bearerAuth: []
@@ -408,19 +471,35 @@ router.get(
  *       content:
  *         application/json:
  *           schema:
- *             type: object
- *             required:
- *               - registrationNumber
- *               - signature
- *             properties:
- *               registrationNumber:
- *                 type: integer
- *                 minimum: 1
- *                 example: 123
- *               signature:
- *                 type: string
- *                 maxLength: 128
- *                 description: The HMAC signature of the QR code
+ *             oneOf:
+ *               - type: object
+ *                 title: Member badge
+ *                 required:
+ *                   - registrationNumber
+ *                   - signature
+ *                 properties:
+ *                   registrationNumber:
+ *                     type: integer
+ *                     minimum: 1
+ *                     example: 123
+ *                   signature:
+ *                     type: string
+ *                     maxLength: 128
+ *                     description: The HMAC signature of the QR code
+ *               - type: object
+ *                 title: Visitor badge
+ *                 required:
+ *                   - visitorBadgeId
+ *                   - signature
+ *                 properties:
+ *                   visitorBadgeId:
+ *                     type: integer
+ *                     minimum: 1
+ *                     example: 3
+ *                   signature:
+ *                     type: string
+ *                     maxLength: 128
+ *                     description: The HMAC signature of the QR code
  *     responses:
  *       200:
  *         description: The result of the check, for the four statuses
@@ -444,7 +523,7 @@ router.get(
  *                     member:
  *                       type: object
  *                       nullable: true
- *                       description: null for INVALID_BADGE
+ *                       description: null for INVALID_BADGE and for a visitor badge
  *                       properties:
  *                         registrationNumber:
  *                           type: integer
@@ -457,6 +536,16 @@ router.get(
  *                           type: string
  *                           nullable: true
  *                           example: /uploads/members/3f1c2a.jpg
+ *                     visitorBadge:
+ *                       type: object
+ *                       nullable: true
+ *                       description: The visitor badge; null for a member badge and for INVALID_BADGE
+ *                       properties:
+ *                         id:
+ *                           type: integer
+ *                         label:
+ *                           type: string
+ *                           example: Visitor 03
  *                     slot:
  *                       $ref: '#/components/schemas/BadgeCheckSlot'
  *                     checkIn:

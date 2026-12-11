@@ -30,6 +30,10 @@ export const LOG_TYPES = [
   'book_loan.returned',
   'checkin_schedule.updated',
   'timezone.updated',
+  'visitor_badge.created',
+  'visitor_badge.updated',
+  'visitor_badge.deleted',
+  'visitor_badge.verified',
 ] as const;
 export type LogType = (typeof LOG_TYPES)[number];
 
@@ -42,6 +46,7 @@ export const LOG_ENTITIES = [
   'volunteers',
   'book_loans',
   'app_settings',
+  'visitor_badges',
 ] as const;
 export type LogEntity = (typeof LOG_ENTITIES)[number];
 

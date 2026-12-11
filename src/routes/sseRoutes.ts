@@ -204,7 +204,8 @@ router.get(
  *     description: >
  *       Requires the activities.view permission. Sends `new-activity` with the activity when an
  *       active activity is created, and `activity-updated` with the activity when one is
- *       updated, including when it is activated or deactivated (`isActive`).
+ *       updated, including when it is activated or deactivated (`isActive`) and when it starts
+ *       or stops accepting visitors (`acceptsVisitors`).
  *     tags: [SSE]
  *     responses:
  *       200:

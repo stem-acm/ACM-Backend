@@ -17,6 +17,7 @@ import memberRoutes from '@/routes/memberRoutes';
 import settingsRoutes from '@/routes/settingsRoutes';
 import sseRoutes from '@/routes/sseRoutes';
 import uploadRoutes from '@/routes/uploadRoutes';
+import visitorBadgeRoutes from '@/routes/visitorBadgeRoutes';
 import volunteerRoutes from '@/routes/volunteerRoutes';
 import swaggerOptionsConfig from '@/swagger/options';
 import logger from '@/utils/logger';
@@ -75,6 +76,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/volunteers', volunteerRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/sse', sseRoutes);
+app.use('/api/visitor-badges', visitorBadgeRoutes);
 
 // 404 handler
 app.use(notFoundHandler);

@@ -176,6 +176,11 @@ router.get('/:id', authMiddleware, requirePermission('activities.view'), getById
  *                 type: boolean
  *                 default: true
  *                 example: true
+ *               acceptsVisitors:
+ *                 type: boolean
+ *                 default: false
+ *                 example: false
+ *                 description: true lets a visitor badge check in on this activity.
  *     responses:
  *       201:
  *         description: Activity created successfully
@@ -237,6 +242,12 @@ router.post(
  *                   false deactivates the activity, true activates it again. An inactive
  *                   activity keeps its check-ins but takes no new check-in. The change is in the
  *                   audit log (activity.updated) and on the SSE activities stream.
+ *               acceptsVisitors:
+ *                 type: boolean
+ *                 description: >
+ *                   true lets a visitor badge check in on this activity, false refuses visitor
+ *                   badges. The change is in the audit log (activity.updated) and on the SSE
+ *                   activities stream.
  *     responses:
  *       200:
  *         description: Activity updated successfully
