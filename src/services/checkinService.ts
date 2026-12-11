@@ -49,15 +49,23 @@ export async function findCheckinInSlot(
   );
 }
 
+/** The error of a check-in on an inactive activity. */
+export const ACTIVITY_INACTIVE = 'This activity is inactive';
+
 /**
  * Creates a check-in at `now`. The HTTP route always passes the server clock: the
  * `checkInTime` of a request is not used, so a client cannot scan outside the schedule by
  * sending another time. Tests pass `now` to scan at a chosen instant.
+ *
+ * `actor` is the signed-in user. A check-in of the mobile app (`source: 'mobile'`) writes one
+ * `checkin.created` audit row in the transaction of the insert; without `source` (the kiosk)
+ * no log is written.
  */
-/** The error of a check-in on an inactive activity. */
-export const ACTIVITY_INACTIVE = 'This activity is inactive';
-
-export async function createCheckin(input: CreateCheckinInput, now: Date = new Date()) {
+export async function createCheckin(
+  input: CreateCheckinInput,
+  actor: Actor,
+  now: Date = new Date()
+) {
   // Verify QR code signature to prevent forged badges
   if (!verifyQRCode({ registrationNumber: input.registrationNumber, signature: input.signature })) {
     throw new Error('Invalid QR code signature');
@@ -122,16 +130,36 @@ export async function createCheckin(input: CreateCheckinInput, now: Date = new D
     throw new Error('Already scanned for this half day');
   }
 
-  const [newCheckin] = await db
-    .insert(checkins)
-    .values({
-      registrationNumber: member.registrationNumber,
-      activityId: input.activityId,
-      checkInTime,
-      checkOutTime,
-      visitReason: input.visitReason,
-    })
-    .returning();
+  const newCheckin = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(checkins)
+      .values({
+        registrationNumber: member.registrationNumber,
+        activityId: input.activityId,
+        checkInTime,
+        checkOutTime,
+        visitReason: input.visitReason,
+      })
+      .returning();
+    if (input.source === 'mobile') {
+      await writeLog(tx, actor, {
+        type: 'checkin.created',
+        entity: 'checkins',
+        entityId: created.id,
+        entityLabel: `${memberLabel(member)}, ${activity.name}`,
+        parentEntity: 'members',
+        parentId: member.registrationNumber,
+        parentLabel: memberLabel(member),
+        changes: {
+          activityId: activity.id,
+          activityName: activity.name,
+          checkInTime: created.checkInTime,
+          checkOutTime: created.checkOutTime,
+        },
+      });
+    }
+    return created;
+  });
 
   // Return the complete checkin with member and activity details for SSE
   return {

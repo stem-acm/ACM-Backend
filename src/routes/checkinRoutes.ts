@@ -25,7 +25,10 @@ const router: Router = Router();
  *     description: >
  *       Create a new check-in record for a member and activity. The check-in time is the
  *       server clock: it must be inside a slot of the check-in schedule. The checkOutTime must
- *       be after it.
+ *       be after it. The mobile app sends source "mobile": the check-in then writes one
+ *       checkin.created audit log row (actor: the signed-in user; parent: the member; changes:
+ *       the activity, the check-in time and the leaving time), in the transaction of the
+ *       check-in. Without source (the kiosk) no audit log is written.
  *     tags: [Check-ins]
  *     requestBody:
  *       required: true
@@ -51,6 +54,10 @@ const router: Router = Router();
  *                 type: string
  *                 maxLength: 500
  *                 example: Attending workshop
+ *               source:
+ *                 type: string
+ *                 enum: [mobile]
+ *                 description: Sent by the mobile app only; the check-in then writes an audit log
  *     responses:
  *       201:
  *         description: Check-in created successfully

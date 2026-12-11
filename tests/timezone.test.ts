@@ -346,6 +346,7 @@ function scan(checkInTime: string) {
       signature: signQRCode(member.registrationNumber).signature,
       activityId: activity.id,
     },
+    admin.actor,
     new Date(checkInTime)
   );
 }

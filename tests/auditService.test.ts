@@ -455,6 +455,7 @@ test('deleteCheckin writes checkin.deleted; creating a check-in writes no log', 
         signature: signQRCode(member.registrationNumber).signature,
         activityId: activity.id,
       },
+      admin,
       new Date('2026-11-10T06:00:00.000Z') // Tuesday 09:00 in Mahajanga
     );
     checkinId = checkin.id;

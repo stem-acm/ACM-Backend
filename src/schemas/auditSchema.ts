@@ -18,6 +18,7 @@ export const LOG_TYPES = [
   'activity.created',
   'activity.updated',
   'activity.deleted',
+  'checkin.created',
   'checkin.deleted',
   'checkin.cascade_deleted',
   'volunteer.created',
