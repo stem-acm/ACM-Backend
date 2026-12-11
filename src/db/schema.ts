@@ -50,6 +50,10 @@ export const users = pgTable('users', {
   email: varchar('email', { length: 255 }).notNull().unique(),
   role: varchar('role', { length: 20 }).notNull().default('volunteer'),
   active: boolean('active').notNull().default(true),
+  /** The member of this account (#109): optional, and a member has at most one account. */
+  memberId: integer('member_id')
+    .unique()
+    .references(() => members.registrationNumber, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });

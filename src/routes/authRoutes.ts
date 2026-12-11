@@ -65,6 +65,11 @@ const router: Router = Router();
  *                           type: string
  *                         email:
  *                           type: string
+ *                         memberId:
+ *                           type: integer
+ *                           nullable: true
+ *                           description: Registration number of the member linked to the account, or null
+ *                           example: 118
  *       401:
  *         description: Invalid credentials
  *       404:
@@ -190,6 +195,11 @@ router.post(
  *                       type: string
  *                     email:
  *                       type: string
+ *                     memberId:
+ *                       type: integer
+ *                       nullable: true
+ *                       description: Registration number of the member linked to the account, or null
+ *                       example: 118
  *       400:
  *         description: Token parameter is required
  *       401:

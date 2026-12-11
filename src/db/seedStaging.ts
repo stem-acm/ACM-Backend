@@ -323,8 +323,12 @@ export async function seedStaging(db: SeedDatabase, options: SeedOptions): Promi
     // (`audit_logs` has no foreign key). No CASCADE: an unknown reference makes the
     // statement fail instead of emptying another table.
     await tx.execute(
-      sql`TRUNCATE TABLE checkins, book_loans, volunteers, activities, members, audit_logs RESTART IDENTITY`
+      sql`TRUNCATE TABLE checkins, book_loans, volunteers, activities, audit_logs RESTART IDENTITY`
     );
+    // `users.member_id` references `members` (#109) and the admin accounts stay, so TRUNCATE
+    // refuses `members`. The delete removes the link of an admin (ON DELETE SET NULL).
+    await tx.delete(members);
+    await tx.execute(sql`ALTER SEQUENCE members_registration_number_seq RESTART WITH 1`);
     // Nothing references these users any more, so the delete cannot fail.
     await tx.delete(users).where(ne(users.role, 'admin'));
 

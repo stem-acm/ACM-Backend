@@ -311,7 +311,7 @@ export const VERIFY_STATUSES = [
 export type VerifyStatus = (typeof VERIFY_STATUSES)[number];
 
 /** The URL path of the photo of a member, or `null` without a photo. */
-function photoUrl(profileImage: string | null): string | null {
+export function photoUrl(profileImage: string | null): string | null {
   return profileImage ? `/uploads/${profileImage}` : null;
 }
 

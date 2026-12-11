@@ -1,10 +1,11 @@
 import bcrypt from 'bcrypt';
 import { and, eq, ne } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
-import { users } from '@/db/schema';
+import { members, users } from '@/db/schema';
 import type { LoginInput, RegisterInput, UpdateProfileInput } from '@/schemas/userSchema';
 import { getRolePolicy, type Role } from '@/services/accessService';
 import { type Actor, diffRows, snapshot, writeLog } from '@/services/auditService';
+import { photoUrl } from '@/services/checkinService';
 import { generateToken } from '@/utils/jwtUtils';
 import { isSessionCurrent, sessionResetAt } from '@/utils/sessionUtils';
 
@@ -15,6 +16,8 @@ function publicUser(user: typeof users.$inferSelect, permissions: Record<string,
     email: user.email,
     role: user.role,
     active: user.active,
+    /** The registration number of the member linked to the account, or `null`. */
+    memberId: user.memberId,
     permissions,
     /** When the session ends at the latest (the daily reset of its role), or `null`. */
     sessionExpiresAt: sessionResetAt(user.role)?.toISOString() ?? null,
@@ -185,9 +188,43 @@ export async function updateOwnProfile(userId: number, input: UpdateProfileInput
 export interface UserAccessInput {
   role: Role;
   active: boolean;
+  /** A registration number sets the link, `null` removes it, `undefined` leaves it. */
+  memberId?: number | null;
 }
 
-/** Changes the role and the status of an account (`PUT /api/settings/users/:id`). */
+/** The linked member of a row of the users table of the Settings page, or `null`. */
+function linkedMember(member: typeof members.$inferSelect | null) {
+  return member
+    ? {
+        registrationNumber: member.registrationNumber,
+        firstName: member.firstName,
+        lastName: member.lastName,
+        photoUrl: photoUrl(member.profileImage),
+      }
+    : null;
+}
+
+/** The accounts with their linked member (`GET /api/settings/users`). */
+export async function listUsers() {
+  const rows = await db
+    .select({ user: users, member: members })
+    .from(users)
+    .leftJoin(members, eq(users.memberId, members.registrationNumber))
+    .orderBy(users.username);
+  return rows.map(({ user, member }) => ({
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    role: user.role,
+    active: user.active,
+    member: linkedMember(member),
+  }));
+}
+
+/**
+ * Changes the role, the status and the linked member of an account
+ * (`PUT /api/settings/users/:id`).
+ */
 export async function updateUserAccess(id: number, input: UserAccessInput, actor: Actor) {
   return db.transaction(async (tx) => {
     const [target] = await tx.select().from(users).where(eq(users.id, id)).limit(1);
@@ -203,9 +240,26 @@ export async function updateUserAccess(id: number, input: UserAccessInput, actor
         .limit(1);
       if (!otherAdmins.length) throw new Error('At least one active admin is required');
     }
+    let member: typeof members.$inferSelect | null = null;
+    const memberId = input.memberId === undefined ? target.memberId : input.memberId;
+    if (memberId !== null) {
+      const [found] = await tx
+        .select()
+        .from(members)
+        .where(eq(members.registrationNumber, memberId))
+        .limit(1);
+      if (!found) throw new Error('Member not found');
+      const [linked] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.memberId, memberId), ne(users.id, id)))
+        .limit(1);
+      if (linked) throw new Error('Member already linked to another account');
+      member = found;
+    }
     const [updated] = await tx
       .update(users)
-      .set({ role: input.role, active: input.active, updatedAt: new Date() })
+      .set({ role: input.role, active: input.active, memberId, updatedAt: new Date() })
       .where(eq(users.id, id))
       .returning();
     const changes = diffRows(target, updated);
@@ -227,12 +281,22 @@ export async function updateUserAccess(id: number, input: UserAccessInput, actor
         changes: { active: changes.active },
       });
     }
+    if (changes.memberId) {
+      await writeLog(tx, actor, {
+        type: 'user.member_link_changed',
+        entity: 'users',
+        entityId: updated.id,
+        entityLabel: updated.username,
+        changes: { memberId: changes.memberId },
+      });
+    }
     return {
       id: updated.id,
       username: updated.username,
       email: updated.email,
       role: updated.role,
       active: updated.active,
+      member: linkedMember(member),
     };
   });
 }
