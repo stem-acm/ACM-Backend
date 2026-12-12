@@ -409,6 +409,7 @@ function scan(checkInTime: string) {
       signature: signQRCode(member.registrationNumber).signature,
       activityId: activity.id,
     },
+    admin.actor,
     new Date(checkInTime)
   );
 }
@@ -506,6 +507,7 @@ test('a check-out time before the server clock is refused', async () => {
         activityId: activity.id,
         checkOutTime: '2026-11-09T05:00:00.000Z',
       },
+      admin.actor,
       new Date('2026-11-09T06:00:00.000Z') // Monday 09:00 in Mahajanga
     ),
     { message: 'Check-out time must be after check-in time' }

@@ -6,6 +6,7 @@ export const LOG_TYPES = [
   'user.password_changed',
   'user.role_changed',
   'user.activation_changed',
+  'user.member_link_changed',
   'role_policy.created',
   'role_policy.permissions_changed',
   'role_policy.activation_changed',
@@ -17,6 +18,7 @@ export const LOG_TYPES = [
   'activity.created',
   'activity.updated',
   'activity.deleted',
+  'checkin.created',
   'checkin.deleted',
   'checkin.cascade_deleted',
   'volunteer.created',
@@ -28,6 +30,10 @@ export const LOG_TYPES = [
   'book_loan.returned',
   'checkin_schedule.updated',
   'timezone.updated',
+  'visitor_badge.created',
+  'visitor_badge.updated',
+  'visitor_badge.deleted',
+  'visitor_badge.verified',
 ] as const;
 export type LogType = (typeof LOG_TYPES)[number];
 
@@ -40,6 +46,7 @@ export const LOG_ENTITIES = [
   'volunteers',
   'book_loans',
   'app_settings',
+  'visitor_badges',
 ] as const;
 export type LogEntity = (typeof LOG_ENTITIES)[number];
 

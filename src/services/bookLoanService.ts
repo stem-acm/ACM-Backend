@@ -35,7 +35,7 @@ function withRelations(row: {
   book_loans: typeof bookLoans.$inferSelect;
   members: typeof members.$inferSelect | null;
   User:
-    | (Omit<typeof users.$inferSelect, 'password'> & {
+    | (Omit<typeof users.$inferSelect, 'password' | 'memberId'> & {
         permissions: Record<string, boolean>;
       })
     | null;

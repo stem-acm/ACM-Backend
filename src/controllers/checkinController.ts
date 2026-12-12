@@ -6,18 +6,36 @@ import { getTimezone } from '@/services/appSettingsService';
 import { getCheckinSchedule } from '@/services/checkinScheduleService';
 import {
   ACTIVITY_INACTIVE,
+  ACTIVITY_REFUSES_VISITORS,
   createCheckin,
   deleteCheckin,
   getCheckins,
   getCheckinsByRegistrationNumber,
   getInRoomCheckins,
+  OWN_BADGE,
+  VISITOR_BADGE_INACTIVE,
+  VISITOR_BADGE_NOT_FOUND,
   verifyBadge,
 } from '@/services/checkinService';
 import eventEmitter from '@/utils/eventEmitter';
 
-export async function create(req: Request, res: Response): Promise<void> {
+/** The status of each known error of a check-in; any other error is a 400. */
+const CREATE_ERROR_STATUS: Record<string, number> = {
+  'Member not found': 404,
+  'Activity not found': 404,
+  [VISITOR_BADGE_NOT_FOUND]: 404,
+  [ACTIVITY_INACTIVE]: 409,
+  [VISITOR_BADGE_INACTIVE]: 409,
+  [ACTIVITY_REFUSES_VISITORS]: 409,
+};
+
+export async function create(req: AuthRequest, res: Response): Promise<void> {
   try {
-    const result = await createCheckin(req.body);
+    if (!req.user) {
+      res.status(401).json({ success: false, message: 'Unauthorized', data: null });
+      return;
+    }
+    const result = await createCheckin(req.body, req.user);
 
     // Emit real-time event for new check-in
     console.log('Emitting new check-in event:', result);
@@ -30,12 +48,11 @@ export async function create(req: Request, res: Response): Promise<void> {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to create check-in';
-    const statusCode =
-      message === 'Member not found' || message === 'Activity not found'
-        ? 404
-        : message === ACTIVITY_INACTIVE
-          ? 409
-          : 400;
+    if (message === OWN_BADGE) {
+      res.status(403).json({ success: false, message, code: 'OWN_BADGE', data: null });
+      return;
+    }
+    const statusCode = CREATE_ERROR_STATUS[message] ?? 400;
     res.status(statusCode).json({
       success: false,
       message,

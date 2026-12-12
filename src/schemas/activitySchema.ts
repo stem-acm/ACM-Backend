@@ -17,6 +17,8 @@ export const createActivitySchema = z.object({
   endDate: z.string().date().nullable(),
   /** An inactive activity keeps its check-ins but takes no new check-in (#92). */
   isActive: z.boolean().default(true),
+  /** A visitor badge is accepted only on an activity that accepts visitors (#56). */
+  acceptsVisitors: z.boolean().default(false),
 });
 
 export const updateActivitySchema = createActivitySchema.partial();
@@ -41,6 +43,28 @@ export const activityQuerySchema = z.object({
       if (val === 'false') return false;
       return undefined;
     }),
+  /** Only the periodic (true) or the one-off (false) activities. Without it, both. */
+  isPeriodic: z
+    .string()
+    .optional()
+    .transform((val) => {
+      if (val === 'true') return true;
+      if (val === 'false') return false;
+      return undefined;
+    }),
+  /**
+   * The activities of a day of the week: those of that day and those of every day.
+   * `everyday` gives only the activities of every day.
+   */
+  dayOfWeek: z
+    .enum(['everyday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'])
+    .optional(),
+  /**
+   * The dates of the activities, compared with today in the time zone of the app:
+   * `current` has started (or has no start date) and has not ended (or has no end date),
+   * `upcoming` starts after today, `ended` ended before today.
+   */
+  period: z.enum(['current', 'upcoming', 'ended']).optional(),
   /**
    * `true` gives the list of the check-in page: only the activities of today, in the order
    * of the check-in page. `sortBy` and `order` are not used then.

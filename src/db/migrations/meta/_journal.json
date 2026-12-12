@@ -85,6 +85,20 @@
       "when": 1796924604808,
       "tag": "0011_activity_is_active",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796979995796,
+      "tag": "0012_account_member_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796985751156,
+      "tag": "0013_visitor_badges",
+      "breakpoints": true
     }
   ]
 }

@@ -172,3 +172,154 @@ test('PUT /api/activities/:id toggles isActive and emits activity-updated (#92)'
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// --- Accepts visitors (#56) --------------------------------------------------------------
+
+test('acceptsVisitors is false for the existing activities and by default (#56)', async () => {
+  assert.deepEqual(
+    (await list({})).data.map((a) => a.acceptsVisitors),
+    [false, false, false]
+  );
+  const [fresh] = await testDb
+    .insert(activities)
+    .values({ name: 'Fresh', startTime: '08:00', endTime: '09:00', createdBy: user.id })
+    .returning();
+  try {
+    assert.equal(fresh.acceptsVisitors, false);
+  } finally {
+    await testDb.delete(activities).where(eq(activities.id, fresh.id));
+  }
+});
+
+test('PUT saves acceptsVisitors, logs it and emits activity-updated (#56)', async () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/activities', activityRoutes);
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const events: { id: number; acceptsVisitors: boolean }[] = [];
+  const onUpdated = (activity: unknown) => events.push(activity as (typeof events)[number]);
+  eventEmitter.activityEmitter.onActivityUpdated(onUpdated);
+  const token = generateToken({ id: user.id, username: user.username, email: user.email });
+  const put = (acceptsVisitors: unknown) =>
+    fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/activities/${quiet.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ acceptsVisitors }),
+    });
+  try {
+    const on = await put(true);
+    assert.equal(on.status, 200);
+    assert.equal((await on.json()).data.acceptsVisitors, true);
+    const [saved] = await testDb.select().from(activities).where(eq(activities.id, quiet.id));
+    assert.equal(saved.acceptsVisitors, true);
+    const [log] = await testDb
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.type, 'activity.updated'), eq(auditLogs.entityId, quiet.id)))
+      .orderBy(desc(auditLogs.id))
+      .limit(1);
+    assert.deepEqual(log.changes, { acceptsVisitors: { before: false, after: true } });
+    assert.equal((await put('yes')).status, 422);
+    const off = await put(false);
+    assert.equal((await off.json()).data.acceptsVisitors, false);
+    assert.deepEqual(
+      events.map((e) => [e.id, e.acceptsVisitors]),
+      [
+        [quiet.id, true],
+        [quiet.id, false],
+      ]
+    );
+  } finally {
+    eventEmitter.activityEmitter.removeActivityUpdatedListener(onUpdated);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+// --- Filters of the admin list -----------------------------------------------------------
+
+test('isPeriodic, dayOfWeek and period filter the list and its total', async () => {
+  // A Monday, at noon UTC: the same date in the time zone of the app.
+  const now = new Date('2026-06-15T12:00:00Z');
+  const base = { startTime: '08:00:00', endTime: '17:00:00', createdBy: user.id };
+  const extra = await testDb
+    .insert(activities)
+    .values([
+      { ...base, name: 'Monday club', isPeriodic: true, dayOfWeek: 'monday' as const },
+      { ...base, name: 'Tuesday club', isPeriodic: true, dayOfWeek: 'tuesday' as const },
+      {
+        ...base,
+        name: 'Ongoing camp',
+        isPeriodic: false,
+        dayOfWeek: null,
+        startDate: '2026-06-10',
+        endDate: '2026-06-20',
+      },
+      {
+        ...base,
+        name: 'Future camp',
+        isPeriodic: false,
+        dayOfWeek: null,
+        startDate: '2026-07-01',
+        endDate: '2026-07-02',
+      },
+      {
+        ...base,
+        name: 'Past camp',
+        isPeriodic: false,
+        dayOfWeek: null,
+        startDate: '2026-05-01',
+        endDate: '2026-05-02',
+      },
+    ])
+    .returning();
+  try {
+    const names = async (query: Record<string, string>) => {
+      const result = await getActivities(
+        activityQuerySchema.parse({ ...query, sortBy: 'name' }),
+        now
+      );
+      assert.equal(result.pagination.total, result.data.length);
+      return result.data.map((a) => a.name);
+    };
+
+    assert.deepEqual(await names({ isPeriodic: 'false' }), [
+      'Future camp',
+      'Ongoing camp',
+      'Past camp',
+    ]);
+    assert.deepEqual(await names({ isPeriodic: 'true', search: 'club' }), [
+      'Monday club',
+      'Tuesday club',
+    ]);
+
+    // A day gives its activities and those of every day; `everyday` only the latter.
+    assert.deepEqual(await names({ dayOfWeek: 'monday' }), [
+      'Busy',
+      'Empty',
+      'Monday club',
+      'Quiet',
+    ]);
+    assert.deepEqual(await names({ dayOfWeek: 'everyday' }), ['Busy', 'Empty', 'Quiet']);
+
+    // An activity without dates is current.
+    assert.deepEqual(await names({ period: 'current' }), [
+      'Busy',
+      'Empty',
+      'Monday club',
+      'Ongoing camp',
+      'Quiet',
+      'Tuesday club',
+    ]);
+    assert.deepEqual(await names({ period: 'upcoming' }), ['Future camp']);
+    assert.deepEqual(await names({ period: 'ended' }), ['Past camp']);
+
+    // The filters combine.
+    assert.deepEqual(await names({ period: 'current', isPeriodic: 'false' }), ['Ongoing camp']);
+  } finally {
+    for (const activity of extra) {
+      await testDb.delete(activities).where(eq(activities.id, activity.id));
+    }
+  }
+});

@@ -45,6 +45,28 @@ const router: Router = Router();
  *           Only the active (true) or the inactive (false) activities. Without it, the list has
  *           every activity.
  *       - in: query
+ *         name: isPeriodic
+ *         schema:
+ *           type: boolean
+ *         description: Only the periodic (true) or the one-off (false) activities.
+ *       - in: query
+ *         name: dayOfWeek
+ *         schema:
+ *           type: string
+ *           enum: [everyday, monday, tuesday, wednesday, thursday, friday, saturday]
+ *         description: >
+ *           The activities of that day and those of every day. `everyday` gives only the
+ *           activities of every day.
+ *       - in: query
+ *         name: period
+ *         schema:
+ *           type: string
+ *           enum: [current, upcoming, ended]
+ *         description: >
+ *           Compared with today in the time zone of the app. `current` has started and not
+ *           ended (an activity without dates is current), `upcoming` starts after today,
+ *           `ended` ended before today.
+ *       - in: query
  *         name: sortBy
  *         schema:
  *           type: string
@@ -154,6 +176,11 @@ router.get('/:id', authMiddleware, requirePermission('activities.view'), getById
  *                 type: boolean
  *                 default: true
  *                 example: true
+ *               acceptsVisitors:
+ *                 type: boolean
+ *                 default: false
+ *                 example: false
+ *                 description: true lets a visitor badge check in on this activity.
  *     responses:
  *       201:
  *         description: Activity created successfully
@@ -215,6 +242,12 @@ router.post(
  *                   false deactivates the activity, true activates it again. An inactive
  *                   activity keeps its check-ins but takes no new check-in. The change is in the
  *                   audit log (activity.updated) and on the SSE activities stream.
+ *               acceptsVisitors:
+ *                 type: boolean
+ *                 description: >
+ *                   true lets a visitor badge check in on this activity, false refuses visitor
+ *                   badges. The change is in the audit log (activity.updated) and on the SSE
+ *                   activities stream.
  *     responses:
  *       200:
  *         description: Activity updated successfully

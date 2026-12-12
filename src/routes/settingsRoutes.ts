@@ -1,7 +1,5 @@
 import { type Router as ExpressRouter, Router } from 'express';
 import { z } from 'zod';
-import { db } from '@/db/drizzle';
-import { users } from '@/db/schema';
 import { type AuthRequest, authMiddleware } from '@/middlewares/authMiddleware';
 import { requirePermission } from '@/middlewares/permissionMiddleware';
 import { auditLogQuerySchema } from '@/schemas/auditSchema';
@@ -17,7 +15,7 @@ import {
 import { getTimezone, saveTimezone } from '@/services/appSettingsService';
 import { getLogs } from '@/services/auditService';
 import { getCheckinSchedule, saveCheckinSchedule } from '@/services/checkinScheduleService';
-import { updateUserAccess } from '@/services/userService';
+import { listUsers, updateUserAccess } from '@/services/userService';
 import eventEmitter from '@/utils/eventEmitter';
 
 const router: ExpressRouter = Router();
@@ -68,19 +66,99 @@ router.put('/roles/:role', async (req: AuthRequest, res, next) => {
   }
 });
 
+/**
+ * @swagger
+ * components:
+ *   schemas:
+ *     SettingsUser:
+ *       type: object
+ *       properties:
+ *         id: { type: integer, example: 3 }
+ *         username: { type: string, example: Rebecca }
+ *         email: { type: string, example: rebecca@example.com }
+ *         role: { type: string, enum: [admin, intern, volunteer, checkin] }
+ *         active: { type: boolean }
+ *         member:
+ *           type: object
+ *           nullable: true
+ *           description: The member linked to the account, null for an account with no link
+ *           properties:
+ *             registrationNumber: { type: integer, example: 118 }
+ *             firstName: { type: string, example: Rebecca }
+ *             lastName: { type: string, nullable: true, example: Tata }
+ *             photoUrl: { type: string, nullable: true, example: /uploads/members/3f1c2a.jpg }
+ * /api/settings/users:
+ *   get:
+ *     summary: List the user accounts
+ *     description: >
+ *       The accounts in the order of their username, each with its linked member or null.
+ *       Requires the settings.manage permission (admin role only).
+ *     tags: [Settings]
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200:
+ *         description: Users
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 message: { type: string, example: Users }
+ *                 data:
+ *                   type: array
+ *                   items: { $ref: '#/components/schemas/SettingsUser' }
+ *       401: { description: Authentication required }
+ *       403: { description: Access denied }
+ * /api/settings/users/{id}:
+ *   put:
+ *     summary: Update the role, the status and the linked member of an account
+ *     description: >
+ *       Sets the role and the status of the account. memberId is optional: without it the link
+ *       to a member is not changed, a registration number sets or changes the link, and null
+ *       removes it. A member is linked to at most one account. A change of the role, of the
+ *       status and of the link each write one audit log (user.role_changed,
+ *       user.activation_changed, user.member_link_changed with memberId before and after).
+ *       Requires the settings.manage permission (admin role only).
+ *     tags: [Settings]
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: integer }, description: User id }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [role, active]
+ *             properties:
+ *               role: { type: string, enum: [admin, intern, volunteer, checkin] }
+ *               active: { type: boolean }
+ *               memberId:
+ *                 type: integer
+ *                 nullable: true
+ *                 example: 118
+ *                 description: Registration number of the member to link, or null to remove the link
+ *     responses:
+ *       200:
+ *         description: User access updated
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 message: { type: string, example: User access updated }
+ *                 data: { $ref: '#/components/schemas/SettingsUser' }
+ *       400: { description: 'Invalid user update, own admin access removed, or no other active admin' }
+ *       401: { description: Authentication required }
+ *       403: { description: Access denied }
+ *       404: { description: User not found, or no member has this registration number (Member not found) }
+ *       409: { description: The member is linked to another user (Member already linked to another account) }
+ */
 router.get('/users', async (_req, res, next) => {
   try {
-    const rows = await db
-      .select({
-        id: users.id,
-        username: users.username,
-        email: users.email,
-        role: users.role,
-        active: users.active,
-      })
-      .from(users)
-      .orderBy(users.username);
-    res.json({ success: true, message: 'Users', data: rows });
+    res.json({ success: true, message: 'Users', data: await listUsers() });
   } catch (error) {
     next(error);
   }
@@ -89,10 +167,13 @@ router.get('/users', async (_req, res, next) => {
 const updateUserSchema = z.object({
   role: z.enum(ROLES),
   active: z.boolean(),
+  memberId: z.number().int().positive().nullable().optional(),
 });
 
 const USER_ACCESS_ERRORS: Record<string, number> = {
   'User not found': 404,
+  'Member not found': 404,
+  'Member already linked to another account': 409,
   'You cannot remove your own admin access': 400,
   'At least one active admin is required': 400,
 };
@@ -322,7 +403,7 @@ router.put('/timezone', async (req: AuthRequest, res, next) => {
  *       - { in: query, name: offset, schema: { type: integer, default: 0 } }
  *       - { in: query, name: limit, schema: { type: integer, default: 25, maximum: 100 } }
  *       - { in: query, name: type, schema: { type: string, example: member.updated }, description: One log type }
- *       - { in: query, name: entity, schema: { type: string, enum: [users, role_policies, members, activities, checkins, volunteers, book_loans, app_settings] } }
+ *       - { in: query, name: entity, schema: { type: string, enum: [users, role_policies, members, activities, checkins, volunteers, book_loans, app_settings, visitor_badges] } }
  *       - { in: query, name: actorId, schema: { type: integer }, description: Id of the user that made the change }
  *       - { in: query, name: from, schema: { type: string, example: '2026-11-01' }, description: 'Start of the period: a day (YYYY-MM-DD) or an ISO 8601 date-time' }
  *       - { in: query, name: to, schema: { type: string, example: '2026-11-13' }, description: 'End of the period, included: a day (YYYY-MM-DD) or an ISO 8601 date-time' }

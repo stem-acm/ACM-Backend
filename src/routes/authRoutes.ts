@@ -1,5 +1,11 @@
 import { Router } from 'express';
-import { login, register, updateProfile, verifyTokenEndpoint } from '@/controllers/authController';
+import {
+  getCard,
+  login,
+  register,
+  updateProfile,
+  verifyTokenEndpoint,
+} from '@/controllers/authController';
 import { authMiddleware } from '@/middlewares/authMiddleware';
 import { requirePermission } from '@/middlewares/permissionMiddleware';
 import {
@@ -65,6 +71,11 @@ const router: Router = Router();
  *                           type: string
  *                         email:
  *                           type: string
+ *                         memberId:
+ *                           type: integer
+ *                           nullable: true
+ *                           description: Registration number of the member linked to the account, or null
+ *                           example: 118
  *       401:
  *         description: Invalid credentials
  *       404:
@@ -190,12 +201,104 @@ router.post(
  *                       type: string
  *                     email:
  *                       type: string
+ *                     memberId:
+ *                       type: integer
+ *                       nullable: true
+ *                       description: Registration number of the member linked to the account, or null
+ *                       example: 118
  *       400:
  *         description: Token parameter is required
  *       401:
  *         description: Invalid or expired token
  */
 router.get('/token', generalRateLimiter, verifyTokenEndpoint);
+
+/**
+ * @swagger
+ * /api/auth/card:
+ *   get:
+ *     summary: Get the member card of the signed-in account
+ *     description: >
+ *       The member linked to the signed-in account and the content of the QR code of its
+ *       printed card. The member is read from the account of the token only: the route takes
+ *       no parameter and never returns another member. Requires authentication only, no
+ *       feature permission.
+ *     tags: [Authentication]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Member card
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Member card
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     member:
+ *                       type: object
+ *                       properties:
+ *                         registrationNumber:
+ *                           type: integer
+ *                           example: 42
+ *                         firstName:
+ *                           type: string
+ *                         lastName:
+ *                           type: string
+ *                           nullable: true
+ *                         joinDate:
+ *                           type: string
+ *                           format: date
+ *                           nullable: true
+ *                           example: '2025-03-12'
+ *                         photoUrl:
+ *                           type: string
+ *                           nullable: true
+ *                           example: /uploads/members/3f1c2a.jpg
+ *                     qr:
+ *                       type: object
+ *                       description: The content of the QR code of the printed card
+ *                       properties:
+ *                         registrationNumber:
+ *                           type: integer
+ *                           example: 42
+ *                         signature:
+ *                           type: string
+ *                           description: The HMAC signature of the QR code, 64 hexadecimal characters
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Account or role is inactive
+ *       404:
+ *         description: The account has no linked member (code NO_LINKED_MEMBER)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: false
+ *                 message:
+ *                   type: string
+ *                   example: No member linked to this account
+ *                 code:
+ *                   type: string
+ *                   example: NO_LINKED_MEMBER
+ *                 data:
+ *                   type: object
+ *                   nullable: true
+ *                   example: null
+ */
+router.get('/card', authMiddleware, getCard);
 
 router.put(
   '/profile',

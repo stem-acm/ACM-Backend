@@ -1,13 +1,19 @@
-import { and, asc, desc, eq, getTableColumns, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, ilike, isNull, or, sql } from 'drizzle-orm';
 import { db } from '@/db/drizzle';
-import { activities, checkins, members } from '@/db/schema';
+import { activities, checkins, members, visitorBadges } from '@/db/schema';
 import type {
   ActivityQueryInput,
   CreateActivityInput,
   UpdateActivityInput,
 } from '@/schemas/activitySchema';
 import { getTimezone } from '@/services/appSettingsService';
-import { type Actor, diffRows, memberLabel, snapshot, writeLog } from '@/services/auditService';
+import {
+  type Actor,
+  checkinPersonLabel,
+  diffRows,
+  snapshot,
+  writeLog,
+} from '@/services/auditService';
 import { getZoneDayAndDate } from '@/utils/checkinUtils';
 
 export async function createActivity(input: CreateActivityInput, actor: Actor) {
@@ -28,6 +34,33 @@ export async function createActivity(input: CreateActivityInput, actor: Actor) {
     });
     return newActivity;
   });
+}
+
+/**
+ * The activities of a day of the week for the filter of the admin list: those of that day
+ * and those of every day. `everyday` gives only the activities of every day.
+ */
+export function dayOfWeekCondition(day: NonNullable<ActivityQueryInput['dayOfWeek']>) {
+  if (day === 'everyday') return eq(activities.dayOfWeek, 'everyday');
+  return or(eq(activities.dayOfWeek, 'everyday'), eq(activities.dayOfWeek, day));
+}
+
+/**
+ * The activities of a period, `date` being today (YYYY-MM-DD). An activity without dates is
+ * current: it has no start and no end.
+ */
+export function periodCondition(period: NonNullable<ActivityQueryInput['period']>, date: string) {
+  switch (period) {
+    case 'upcoming':
+      return sql`${activities.startDate} > ${date}`;
+    case 'ended':
+      return sql`${activities.endDate} < ${date}`;
+    default:
+      return and(
+        or(isNull(activities.startDate), sql`${activities.startDate} <= ${date}`),
+        or(isNull(activities.endDate), sql`${activities.endDate} >= ${date}`)
+      );
+  }
 }
 
 /** An activity is fresh during this number of days. Its freshness goes from 1 to 0. */
@@ -89,7 +122,8 @@ function checkinPageOrder(now: Date) {
 }
 
 export async function getActivities(query: ActivityQueryInput, now = new Date()) {
-  const { offset, limit, sortBy, order, search, today, isActive } = query;
+  const { offset, limit, sortBy, order, search, today, isActive, isPeriodic, dayOfWeek, period } =
+    query;
 
   // Build where conditions
   const conditions = [];
@@ -100,10 +134,17 @@ export async function getActivities(query: ActivityQueryInput, now = new Date())
   if (isActive !== undefined) {
     conditions.push(eq(activities.isActive, isActive));
   }
-  if (today) {
+  if (isPeriodic !== undefined) {
+    conditions.push(eq(activities.isPeriodic, isPeriodic));
+  }
+  if (dayOfWeek) {
+    conditions.push(dayOfWeekCondition(dayOfWeek));
+  }
+  if (today || period) {
     // "Today" is the day in the time zone of the app, as for the opening hours.
     const { day, date } = getZoneDayAndDate(now, await getTimezone());
-    conditions.push(todayCondition(day, date));
+    if (today) conditions.push(todayCondition(day, date));
+    if (period) conditions.push(periodCondition(period, date));
   }
 
   // Get total count
@@ -208,12 +249,19 @@ export async function deleteActivity(id: number, actor: Actor) {
     };
 
     // Resolve the labels of the linked check-ins before they are deleted.
+    // A check-in has a member or a visitor badge (#56).
     const checkinMembers = await tx
-      .select({ id: checkins.id, firstName: members.firstName, lastName: members.lastName })
+      .select({
+        id: checkins.id,
+        firstName: members.firstName,
+        lastName: members.lastName,
+        badgeLabel: visitorBadges.label,
+      })
       .from(checkins)
-      .innerJoin(members, eq(checkins.registrationNumber, members.registrationNumber))
+      .leftJoin(members, eq(checkins.registrationNumber, members.registrationNumber))
+      .leftJoin(visitorBadges, eq(checkins.visitorBadgeId, visitorBadges.id))
       .where(eq(checkins.activityId, id));
-    const memberNames = new Map(checkinMembers.map((row) => [row.id, memberLabel(row)]));
+    const memberNames = new Map(checkinMembers.map((row) => [row.id, checkinPersonLabel(row)]));
 
     // Delete associated check-ins
     const deletedCheckins = await tx

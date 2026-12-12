@@ -14,6 +14,7 @@ const TYPE_ENTITY: Record<string, string> = {
   checkin_schedule: 'app_settings',
   timezone: 'app_settings',
   card_print: 'members',
+  visitor_badge: 'visitor_badges',
 };
 
 function fields(query: Record<string, unknown>): string[] {
@@ -22,13 +23,13 @@ function fields(query: Record<string, unknown>): string[] {
   return parsed.error.issues.map((issue) => issue.path.join('.'));
 }
 
-test('there are 27 log types, each one written once', () => {
-  assert.equal(LOG_TYPES.length, 27);
-  assert.equal(new Set(LOG_TYPES).size, 27);
+test('there are 33 log types, each one written once', () => {
+  assert.equal(LOG_TYPES.length, 33);
+  assert.equal(new Set(LOG_TYPES).size, 33);
 });
 
-test('each log type belongs to one of the 8 entities, and each entity has a log type', () => {
-  assert.equal(LOG_ENTITIES.length, 8);
+test('each log type belongs to one of the 9 entities, and each entity has a log type', () => {
+  assert.equal(LOG_ENTITIES.length, 9);
   const used = new Set<string>();
   for (const type of LOG_TYPES) {
     const entity = TYPE_ENTITY[type.split('.')[0]];
@@ -39,9 +40,9 @@ test('each log type belongs to one of the 8 entities, and each entity has a log 
   assert.deepEqual([...used].sort(), [...LOG_ENTITIES].sort());
 });
 
-test('a new check-in has no log type: check-ins only have delete types', () => {
+test('check-ins have the create type of the mobile app (#110) and the delete types', () => {
   const checkinTypes = LOG_TYPES.filter((type) => type.startsWith('checkin.'));
-  assert.deepEqual(checkinTypes, ['checkin.deleted', 'checkin.cascade_deleted']);
+  assert.deepEqual(checkinTypes, ['checkin.created', 'checkin.deleted', 'checkin.cascade_deleted']);
 });
 
 test('no entity has a log type for a write that the API cannot do', () => {
@@ -49,7 +50,6 @@ test('no entity has a log type for a write that the API cannot do', () => {
   assert.equal(types.includes('user.deleted'), false);
   assert.equal(types.includes('role_policy.deleted'), false);
   assert.equal(types.includes('book_loan.deleted'), false);
-  assert.equal(types.includes('checkin.created'), false);
   assert.equal(types.includes('checkin.updated'), false);
 });
 

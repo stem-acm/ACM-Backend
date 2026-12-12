@@ -106,6 +106,7 @@ async function allCheckins() {
 function scan(registrationNumber: number, iso: string) {
   return createCheckin(
     { registrationNumber, signature: badge(registrationNumber).signature, activityId: activity.id },
+    admin.actor,
     new Date(iso)
   );
 }
@@ -359,6 +360,7 @@ test('a member scanned in the current slot is CHECKED_IN with the activity name'
       lastName: 'Rakoto',
       photoUrl: '/uploads/members/3f1c2a.jpg',
     },
+    visitorBadge: null,
     slot: { day: 'tuesday', start: '08:00', end: '12:00' },
     checkIn: { id: created.id, time: created.checkInTime, activity: 'English Club' },
     nextSlot: { day: 'tuesday', start: '15:00', end: '18:00' },
@@ -710,13 +712,16 @@ test('in-room: the reduced row has the member and activity fields the app shows'
   assert.deepEqual(Object.keys(reduced).sort(), [
     'Activity',
     'Member',
+    'VisitorBadge',
     'activityId',
     'checkInTime',
     'checkOutTime',
     'id',
     'registrationNumber',
     'visitReason',
+    'visitorBadgeId',
   ]);
+  assert.equal(reduced.VisitorBadge, null);
   assert.deepEqual(reduced.Member, {
     registrationNumber: member.registrationNumber,
     firstName: 'Miora',
@@ -873,6 +878,7 @@ test('SSE: a volunteer receives the reduced check-in, with the header or ?auth='
         assert.deepEqual(event.data, {
           id: 991,
           registrationNumber: member.registrationNumber,
+          visitorBadgeId: null,
           activityId: activity.id,
           checkInTime: '2026-11-10T05:30:00.000Z',
           checkOutTime: null,
@@ -883,6 +889,7 @@ test('SSE: a volunteer receives the reduced check-in, with the header or ?auth='
             lastName: 'Rakoto',
             profileImage: 'members/3f1c2a.jpg',
           },
+          VisitorBadge: null,
           Activity: { id: activity.id, name: 'English Club' },
         });
       } finally {
