@@ -98,11 +98,9 @@ export function bookLoanStatusCondition(status: BookLoanQueryInput['status']) {
   return undefined;
 }
 
-export async function getBookLoans(query: BookLoanQueryInput) {
-  const { offset, limit, search, status, sortBy, order } = query;
-  const conditions = [];
-
-  const searchFilter = searchCondition(search, [
+/** Matches the search words against the title, the member and the dates of a loan. */
+function loanSearchCondition(search: string) {
+  return searchCondition(search, [
     bookLoans.bookTitle,
     members.firstName,
     members.lastName,
@@ -111,6 +109,37 @@ export async function getBookLoans(query: BookLoanQueryInput) {
     sql<string>`cast(${bookLoans.expectedReturnDate} as text)`,
     sql<string>`cast(${bookLoans.effectiveReturnDate} as text)`,
   ]);
+}
+
+/** Number of loans of each status, among those matching the search. */
+export async function getBookLoanCounts(search: string) {
+  const countWhere = (status: Exclude<BookLoanQueryInput['status'], 'all'>) =>
+    sql<number>`count(*) filter (where ${bookLoanStatusCondition(status)})`;
+  let query = db
+    .select({
+      all: sql<number>`count(*)`,
+      active: countWhere('active'),
+      overdue: countWhere('overdue'),
+      returned: countWhere('returned'),
+    })
+    .from(bookLoans)
+    .leftJoin(members, eq(bookLoans.registrationNumber, members.registrationNumber));
+  const searchFilter = loanSearchCondition(search);
+  if (searchFilter) query = query.where(searchFilter) as typeof query;
+  const [row] = await query;
+  return {
+    all: Number(row?.all ?? 0),
+    active: Number(row?.active ?? 0),
+    overdue: Number(row?.overdue ?? 0),
+    returned: Number(row?.returned ?? 0),
+  };
+}
+
+export async function getBookLoans(query: BookLoanQueryInput) {
+  const { offset, limit, search, status, sortBy, order } = query;
+  const conditions = [];
+
+  const searchFilter = loanSearchCondition(search);
   if (searchFilter) conditions.push(searchFilter);
   const statusCondition = bookLoanStatusCondition(status);
   if (statusCondition) conditions.push(statusCondition);

@@ -16,9 +16,9 @@ process.env.QR_SECRET = 'test-secret';
 delete process.env.MAX_REQUEST_LIMIT;
 const { db } = await import('../src/db/drizzle');
 const { bookLoans } = await import('../src/db/schema');
-const { bookLoanStatusCondition, getBookLoanById, getBookLoans, getBookTitles } = await import(
-  '../src/services/bookLoanService'
-);
+const { sql } = await import('drizzle-orm');
+const { bookLoanStatusCondition, getBookLoanById, getBookLoanCounts, getBookLoans, getBookTitles } =
+  await import('../src/services/bookLoanService');
 process.chdir(originalDirectory);
 
 test('loan reads select public creator fields and preserve creatorless loans', async () => {
@@ -101,6 +101,41 @@ test('status conditions classify loans from date columns at the database calenda
   assert.match(sqlFor('overdue'), /effective_return_date" is null/);
   assert.match(sqlFor('overdue'), /expected_return_date" < current_date/);
   assert.match(sqlFor('returned'), /effective_return_date" is not null/);
+});
+
+test('loan counts filter each status in one query and follow the search', async () => {
+  const selections: Record<string, unknown>[] = [];
+  const wheres: unknown[] = [];
+  const select = mock.method(db, 'select', (selection: Record<string, unknown>) => {
+    selections.push(selection);
+    const chain = {
+      from: () => chain,
+      leftJoin: () => chain,
+      where: (condition: unknown) => {
+        wheres.push(condition);
+        return chain;
+      },
+      // biome-ignore lint/suspicious/noThenProperty: Drizzle query builders are awaitable.
+      then: (resolve: (value: unknown) => unknown) =>
+        Promise.resolve([{ all: '5', active: '2', overdue: '1', returned: '2' }]).then(resolve),
+    };
+    return chain;
+  });
+  try {
+    assert.deepEqual(await getBookLoanCounts(''), { all: 5, active: 2, overdue: 1, returned: 2 });
+    assert.equal(wheres.length, 0);
+    await getBookLoanCounts('dune');
+    assert.equal(wheres.length, 1);
+    assert.deepEqual(Object.keys(selections[0]), ['all', 'active', 'overdue', 'returned']);
+  } finally {
+    select.mock.restore();
+  }
+
+  const generated = db
+    .select({ overdue: sql`count(*) filter (where ${bookLoanStatusCondition('overdue')})` })
+    .from(bookLoans)
+    .toSQL().sql;
+  assert.match(generated, /count\(\*\) filter \(where/);
 });
 
 test('title suggestions use distinct sorted titles and escape literal search characters', async () => {
