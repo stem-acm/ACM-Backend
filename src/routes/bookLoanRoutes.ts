@@ -3,6 +3,7 @@ import {
   create,
   getAll,
   getById,
+  getCounts,
   getTitles,
   markReturned,
   update,
@@ -30,10 +31,27 @@ const router: Router = Router();
  *       - { in: query, name: limit, schema: { type: integer, default: 50, maximum: 100 } }
  *       - { in: query, name: search, schema: { type: string } }
  *       - { in: query, name: status, schema: { type: string, enum: [all, active, overdue, returned], default: all } }
+ *       - { in: query, name: sortBy, schema: { type: string, enum: [id, bookTitle, borrowingDate, expectedReturnDate, createdAt], default: id } }
+ *       - { in: query, name: order, schema: { type: string, enum: [asc, desc], default: desc } }
  *     responses:
  *       200: { description: Book loans retrieved }
  */
 router.get('/', authMiddleware, requirePermission('books.view'), getAll);
+
+/**
+ * @swagger
+ * /api/book-loans/counts:
+ *   get:
+ *     summary: Count book loans by status
+ *     description: Returns { all, active, overdue, returned } among the loans matching the search.
+ *     tags: [Books]
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { in: query, name: search, schema: { type: string } }
+ *     responses:
+ *       200: { description: Book loan counts }
+ */
+router.get('/counts', authMiddleware, requirePermission('books.view'), getCounts);
 
 /**
  * @swagger

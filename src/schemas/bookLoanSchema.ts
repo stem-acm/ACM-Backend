@@ -64,3 +64,7 @@ export const bookTitleQuerySchema = z.object({
   search: z.string().trim().max(255).default(''),
   limit: z.coerce.number().int().min(1).max(20).default(10),
 });
+
+export const bookLoanCountsQuerySchema = z.object({
+  search: z.string().trim().optional().default(''),
+});

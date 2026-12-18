@@ -1,9 +1,14 @@
 import type { Request, Response } from 'express';
 import type { AuthRequest } from '@/middlewares/authMiddleware';
-import { bookLoanQuerySchema, bookTitleQuerySchema } from '@/schemas/bookLoanSchema';
+import {
+  bookLoanCountsQuerySchema,
+  bookLoanQuerySchema,
+  bookTitleQuerySchema,
+} from '@/schemas/bookLoanSchema';
 import {
   createBookLoan,
   getBookLoanById,
+  getBookLoanCounts,
   getBookLoans,
   getBookTitles,
   returnBookLoan,
@@ -103,6 +108,17 @@ export async function getTitles(req: Request, res: Response): Promise<void> {
     res.status(200).json({ success: true, message: 'Matching book titles', data });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to retrieve book titles';
+    res.status(400).json({ success: false, message, data: null });
+  }
+}
+
+export async function getCounts(req: Request, res: Response): Promise<void> {
+  try {
+    const { search } = bookLoanCountsQuerySchema.parse(req.query);
+    const data = await getBookLoanCounts(search);
+    res.status(200).json({ success: true, message: 'Book loan counts by status', data });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to count book loans';
     res.status(400).json({ success: false, message, data: null });
   }
 }
